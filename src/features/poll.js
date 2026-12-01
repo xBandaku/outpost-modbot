@@ -1,0 +1,128 @@
+// !poll: reaction polls, posted in #polls (pinging the Polls role) with an optional end time.
+import { join } from 'node:path';
+import { Events } from '@fluxerjs/core';
+import { JsonFile } from '../jsonfile.js';
+import { formatDuration } from '../automod.js';
+import { parsePoll, formatResults } from '../poll.js';
+
+const strip = (e) => (e ?? '').replace(/️/g, '');
+
+export function setupPolls(ctx) {
+  const { client, config, PermissionFlags: P } = ctx;
+  const cfg = { channel: 'polls', pingRole: 'Polls', singleChoice: true, ...(config.polls ?? {}) };
+  const store = new JsonFile(join(ctx.dataDir, 'polls.json'), { polls: {} });
+  const timers = new Map();
+
+  const when = (t) => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+  const pollCard = (p, { ended = false, results = null } = {}) => ctx.card({
+    kind: ended ? 'create' : 'info',
+    title: `📊 ${p.question}`,
+    summary: results
+      ? `${results.lines.join('\n\n')}\n\n**${results.total}** vote${results.total === 1 ? '' : 's'} in total.`
+      : p.options.map((o) => `${o.emoji}  ${o.label}`).join('\n'),
+    details: ended ? ['🔒 **This poll has ended.**'] : [
+      cfg.singleChoice ? '🗳️ React to vote. One vote each: picking another option moves your vote.' : '🗳️ React to vote. You can pick more than one.',
+      p.endsAt ? `⏰ Ends ${when(p.endsAt)}` : `⏰ Open until staff end it (\`${config.prefix}endpoll\`)`,
+    ],
+    footer: `Poll by ${p.authorName}`,
+  });
+
+  async function countVotes(msg, p) {
+    const counts = [];
+    for (const o of p.options) {
+      const voters = new Set();
+      let after;
+      do {
+        const page = await msg.fetchReactionUsersPage(o.emoji, { limit: 100, after }).catch(() => ({ users: [] }));
+        for (const u of page.users ?? []) if (!u.bot) voters.add(u.id);
+        after = page.hasMore ? page.nextAfter : null;
+      } while (after);
+      counts.push(voters.size);
+    }
+    return counts;
+  }
+
+  async function endPoll(messageId) {
+    const p = store.data.polls[messageId];
+    if (!p || p.ended) return null;
+    clearTimeout(timers.get(messageId));
+    const msg = await client.channels.fetchMessage(p.channelId, messageId).catch(() => null);
+    p.ended = true;
+    store.save();
+    if (!msg) return null;
+    const results = formatResults(p.options, await countVotes(msg, p));
+    await msg.edit({ embeds: [pollCard(p, { ended: true, results })] }).catch(() => {});
+    await client.channels.send(p.channelId, `📊 The poll **${p.question}** has ended: ${ctx.jumpLink(p.guildId, p.channelId, messageId)}`).catch(() => {});
+    return results;
+  }
+
+  function schedule(messageId) {
+    const p = store.data.polls[messageId];
+    if (!p?.endsAt || p.ended) return;
+    clearTimeout(timers.get(messageId));
+    const delay = Math.min(Math.max(p.endsAt - Date.now(), 0), 2 ** 31 - 1);
+    const t = setTimeout(() => {
+      if (Date.now() < p.endsAt) return schedule(messageId);
+      endPoll(messageId).catch((e) => console.warn(`[poll] ${e.message}`));
+    }, delay);
+    t.unref?.();
+    timers.set(messageId, t);
+  }
+  ctx.endPoll = endPoll;
+
+  ctx.command({
+    name: 'poll', category: 'Fun', perm: P.ManageMessages, usage: 'poll [1h] Question? | option | option',
+    description: 'start a poll in #polls (no options = yes/no, up to 10 options)',
+    run: async ({ message, guild, moderator, args }) => {
+      const parsed = parsePoll(args);
+      if (parsed.error) return message.reply(`${parsed.error}\nUsage: \`${config.prefix}poll 1d Best snack? | Chips | Cookies | Fruit\` or \`${config.prefix}poll Pizza tonight?\``);
+      const channel = ctx.findChannel(guild, cfg.channel) ?? { id: message.channelId };
+      const role = cfg.pingRole ? ctx.findRole(guild, cfg.pingRole) : null;
+      const p = {
+        question: parsed.question, options: parsed.options, guildId: guild.id, channelId: channel.id,
+        authorName: moderator.user?.globalName || moderator.user?.username || 'staff',
+        endsAt: parsed.ms ? Date.now() + parsed.ms : null, ended: false,
+      };
+      const sent = await client.channels.send(channel.id, { content: role ? `<@&${role.id}>` : undefined, embeds: [pollCard(p)] });
+      for (const o of p.options) await sent.react(o.emoji).catch(() => {});
+      store.data.polls[sent.id] = p;
+      store.save();
+      schedule(sent.id);
+      if (channel.id !== message.channelId) {
+        await message.reply(`📊 Poll posted in <#${channel.id}>${parsed.ms ? `, ending in ${formatDuration(parsed.ms)}` : ''}. End it early with \`${config.prefix}endpoll ${sent.id}\`.`);
+      } else {
+        ctx.markBotDeleted(message.id);
+        await message.delete().catch(() => {});
+      }
+    },
+  });
+
+  ctx.command({
+    name: 'endpoll', category: 'Fun', perm: P.ManageMessages, usage: 'endpoll [messageID]', description: 'end a poll now and show the results (latest poll if no ID)',
+    run: async ({ message, guild, args }) => {
+      const open = Object.entries(store.data.polls).filter(([, p]) => p.guildId === guild.id && !p.ended);
+      const id = args[0] ?? open.at(-1)?.[0];
+      if (!id || !store.data.polls[id] || store.data.polls[id].ended) return message.reply('No running poll with that message ID.');
+      const results = await endPoll(id);
+      await message.reply(results ? `📊 Poll ended with ${results.total} vote(s).` : 'Ended it, but the poll message is gone, so there are no results to show.');
+    },
+  });
+
+  // Single choice: a new vote removes the same person's other votes on that poll.
+  client.on(Events.MessageReactionAdd, async (r) => {
+    if (!cfg.singleChoice || r.userId === client.user.id) return;
+    const p = store.data.polls[r.messageId];
+    if (!p || p.ended) return;
+    const chosen = p.options.find((o) => strip(o.emoji) === strip(r.emoji?.name));
+    const msg = await client.channels.fetchMessage(r.channelId, r.messageId).catch(() => null);
+    if (!msg) return;
+    if (!chosen) return msg.removeReaction?.(r.emoji?.name, r.userId).catch(() => {}); // not an option
+    for (const o of p.options) {
+      if (o !== chosen) await msg.removeReaction?.(o.emoji, r.userId).catch(() => {});
+    }
+  });
+
+  client.on(Events.Ready, () => {
+    for (const id of Object.keys(store.data.polls)) schedule(id);
+  });
+}

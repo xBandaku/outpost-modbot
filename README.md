@@ -75,6 +75,7 @@ commands the person asking can use.
 | `!accept [note]`, `!deny [reason]` | Ban members (Admin) | decide a ban appeal (inside its thread) |
 | `!ban @user [7d] reason`, `!unban`, `!tempbans` | Ban members (Admin) | ban, permanently or for a time (s/m/h/d, up to 365d). Temporary bans lift themselves, even after a restart or if the PC was off, and the member is DMed (with `appeals.inviteUrl` if set). `!tempbans` lists running ones; `!unban` or an accepted appeal cancels the timer |
 | `!purge 20` | Manage messages (Admin, Moderator) | bulk delete |
+| `!poll [1d] Question? \| A \| B`, `!endpoll [id]` | Manage messages | reaction poll in `#polls` (pings **Polls**). No options = 👍/👎; up to 10 options; one vote each (a new vote moves yours). Ends on time or with `!endpoll`, then shows bars, % and the winner. Survives restarts |
 | `!giveaway 1h 1 Prize`, `!gend id`, `!greroll id` | Manage messages | giveaways (react 🎉 to enter) |
 | `!rolemenu` | Manage roles | post the role menu in the current channel |
 | `!rank [@user]`, `!leaderboard` | everyone | levels |
