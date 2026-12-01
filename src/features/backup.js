@@ -74,6 +74,8 @@ export function setupBackup(ctx, { projectRoot = dirname(ctx.dataDir), upload = 
       }
     }
   }
+  /** Newest local backup folder name ("2026-12-01_0300"), or null. */
+  ctx.lastBackup = () => (existsSync(destDir) ? readdirSync(destDir).filter((n) => /^\d{4}-\d{2}-\d{2}_/.test(n)).sort().at(-1) ?? null : null);
   ctx.backupTick = tick;
   ctx.backupOffsite = offsiteState;
   ctx.backupDir = destDir;

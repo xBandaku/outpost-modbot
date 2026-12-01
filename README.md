@@ -288,6 +288,36 @@ More settings added in 1.1:
 | `aiChat.provider` / `model` / `baseUrl` | `anthropic` / `claude-haiku-5-5` / none | `openai` + `baseUrl` for any OpenAI-compatible API |
 | `aiChat.cooldownSeconds` / `maxRepliesPerDay` | 20 / 200 | Cost and spam limits |
 
+## Community extras and staff tools
+
+| Command | Who | What it does |
+|---|---|---|
+| `!birthday 03-14` / `!birthday 14 March` / `!birthday remove` | everyone | Saves your birthday (day only, never the year). On the day the bot posts a shout-out in `birthdays.channel` (default: #general, then #hangout) and gives the **Birthday** role for 24 hours if that role exists |
+| `!birthdays` | everyone | The next 10 birthdays |
+| `!counting` | everyone | Where the count is in #counting, and the record. In #counting every message must be the next number and nobody counts twice in a row; wrong ones are deleted (the bot needs Manage Messages there). Create a #counting channel to start |
+| `!stars [all]` | everyone | Whose posts got the most starboard stars this month (or all time) |
+| `!levelreward 10 Regular` / `remove 10` | Manage Server | Which role each level unlocks, per server. No argument lists them |
+| `!botstatus` | bot owners | Uptime, memory, version, last backup, last crash, API numbers, and features that are on but not set up |
+
+* **Warnings expire** after `warnings.expireDays` (30 by default): `!set warnexpiry 90` per server, `0` = never.
+* **Rejoins:** the "Member joined" card shows someone's past cases (counts, the last one, and `!history`).
+* **Weekly staff report** (Mondays 9:00, `!set staffreport off` / `!set staffreportchannel #channel`): cases by type,
+  most active moderators, automod hits, the 5 busiest channels and open ban appeals.
+* **Appeal reminders:** an appeal with no staff reply for `appeals.remindAfterHours` (48) gets one ping to the
+  modmail role in its thread; a staff reply restarts the clock. `!set appealreminder 0` turns it off.
+* **Setup gaps:** at startup the bot posts one card to #automod-log listing features that are switched on but
+  can't work (no API key, missing channel or role). It only posts again when that list changes.
+* **Crashes:** after a crash the bot posts what killed it to #automod-log and DMs the bot owners.
+
+## Checks and auto-update
+
+* `npm run lint` (ESLint) and `npm run check` (lint + tests). GitHub runs `check` on every push
+  (`.github/workflows/check.yml`, Node 22 and 24).
+* **VPS:** `scripts/auto-update.sh` pulls `main` and rebuilds the container, but only when GitHub's check passed
+  for that commit (needs the `gh` CLI signed in; or `AUTO_UPDATE_SKIP_CHECKS=1`). It stops if the repo has
+  local changes. Run it from cron every 10 minutes:
+  `*/10 * * * * /path/to/outpost-headbot/scripts/auto-update.sh >> /path/to/outpost-headbot/logs/auto-update.log 2>&1`
+
 ## Per-machine settings (`.env`)
 
 These override `config.json` on one machine, so a PC and the VPS can share the same config:

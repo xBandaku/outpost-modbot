@@ -153,6 +153,15 @@ export const SETTABLE = {
   lfg: { path: 'lfg.enabled', type: 'bool', about: '!lfg looking-for-group posts' },
   freegamesupcoming: { path: 'freeGames.previewUpcoming', type: 'bool', about: 'preview upcoming Epic freebies before they start' },
   statuschannel: { path: 'serverStatus.channel', type: 'channel', about: 'where the game server status panel goes' },
+  birthdays: { path: 'birthdays.enabled', type: 'bool', about: 'birthday shout-outs (!birthday)' },
+  birthdaychannel: { path: 'birthdays.channel', type: 'channel', about: 'where birthday shout-outs go (default: #general or #hangout)' },
+  birthdayrole: { path: 'birthdays.role', type: 'role', about: 'role given for 24 hours on someone\'s birthday' },
+  counting: { path: 'counting.enabled', type: 'bool', about: 'counting game in #counting' },
+  countingchannel: { path: 'counting.channel', type: 'channel', about: 'the counting channel' },
+  staffreport: { path: 'summary.enabled', type: 'bool', about: 'weekly staff report (Mondays 9:00)' },
+  staffreportchannel: { path: 'summary.channel', type: 'channel', about: 'where the weekly staff report goes (default: mod log)' },
+  appealreminder: { path: 'appeals.remindAfterHours', type: 'number', about: 'ping staff about appeals unanswered this long (0 = off)' },
+  warnexpiry: { path: 'warnings.expireDays', type: 'number', about: 'days before a warning stops counting toward punishments (0 = never)' },
   slashcommands: { path: 'slashCommands', type: 'bool', about: 'also accept /command (except the app\'s own /kick /ban /nick /me)' },
 };
 

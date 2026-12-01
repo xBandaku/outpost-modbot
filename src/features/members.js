@@ -102,6 +102,18 @@ export function setupMembers(ctx) {
     },
   });
 
+  /** For someone rejoining: a one-line summary of their past cases, so staff see it right away. */
+  function pastRecord(guildId, userId) {
+    const past = ctx.cases?.forUser(guildId, userId) ?? [];
+    if (!past.length) return null;
+    const counts = {};
+    for (const c of past) counts[c.type] = (counts[c.type] ?? 0) + 1;
+    const last = past.at(-1);
+    const summary = Object.entries(counts).map(([type, n]) => `${n} ${type}${n > 1 ? 's' : ''}`).join(', ');
+    return `📂 **Past record:** ${summary} · last: \`#${last.id}\` ${last.type} on ${last.at.slice(0, 10)} (${last.reason.slice(0, 80)}) · \`${config.prefix}history <@${userId}>\``;
+  }
+  ctx.pastRecord = pastRecord;
+
   client.on(Events.GuildMemberAdd, async (member) => {
     if (member.user.bot) return;
     ctx.stat?.('join');
@@ -123,6 +135,7 @@ export function setupMembers(ctx) {
         `${isNew ? '⚠️' : '🗓️'} **Account age:** ${formatAge(ageDays)}${isNew ? ' (new account)' : ''}`,
         roleResult.value && `🎭 **Role given:** ${roleResult.value}`,
         inviteResult.value && `📨 **Invite:** ${inviteResult.value}`,
+        pastRecord(guild.id, member.id),
       ].filter(Boolean),
       footer: `User ID ${member.id}`,
     }));

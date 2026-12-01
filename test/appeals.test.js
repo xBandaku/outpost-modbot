@@ -90,3 +90,18 @@ test('appeals: commands are ban-permission only and refuse outside appeal thread
   await w.ctx.commands.get('accept').run({ message: { channelId: 'random', reply: async (t) => out.push(t) }, guild: w.guild, moderator: mod, args: [] });
   assert.match(out[0], /only works inside a ban appeal/);
 });
+
+test('appeals: staff get one reminder when an appeal waits too long; a staff reply restarts the clock', async () => {
+  const w = world();
+  await w.dm('please');
+  const opened = Date.now();
+  assert.equal(await w.ctx.appeals.remindTick(opened + 47 * 36e5), 0, 'not yet');
+  assert.equal(await w.ctx.appeals.remindTick(opened + 49 * 36e5), 1);
+  const reminder = w.sent.at(-1);
+  assert.equal(reminder.id, 'appeal1');
+  assert.match(reminder.payload, /<@&modrole> ⏰ This ban appeal from <@u1> has waited \*\*49 hours\*\*/);
+  assert.equal(await w.ctx.appeals.remindTick(opened + 60 * 36e5), 0, 'only once per wait');
+  assert.equal(w.ctx.appeals.openFor('g', opened + 49 * 36e5)[0].userId, 'u1');
+  for (const fn of w.handlers.get('messageCreate') ?? []) await fn({ guildId: 'g', channelId: 'appeal1', content: 'we are looking', author: { id: 'mod', bot: false }, react: async () => {} });
+  assert.ok(w.ctx.appeals.openFor('g')[0].waitingHours < 1, 'staff reply resets the wait');
+});

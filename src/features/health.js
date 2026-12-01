@@ -56,6 +56,8 @@ export function setupHealth(ctx) {
     return guild;
   }
   ctx.loaded = loaded;
+  /** For !botstatus: when this run started and the last crash (if any). */
+  ctx.health = { startedAt: state.data.startedAt, lastCrash: () => state.data.lastCrash ?? null };
 
   // ---------- after a crash, tell staff when the bot came back ----------
   let crashReported = false;
@@ -69,6 +71,7 @@ export function setupHealth(ctx) {
     const ago = gap ? ` about **${formatDuration(Math.max(60e3, Math.round(gap / 60e3) * 60e3))}** ago` : '';
     const cause = previous.lastError ? `Last error: \`${String(previous.lastError).split('\n')[0].replace(/`/g, "'").slice(0, 300)}\`` : null;
     const where = 'Details are in the bot log (`pm2 logs modbot` on a PC, `docker logs outpost-headbot` on the VPS).';
+    state.data.lastCrash = { at: downFrom ?? Date.now(), error: previous.lastError ?? null };
     state.data.lastError = null;
     state.save();
     for (const g of ctx.guildList()) {

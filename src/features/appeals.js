@@ -15,6 +15,32 @@ export function setupAppeals(ctx) {
   const opening = new Map();
   const byThread = (threadId) => Object.entries(store.data.open).find(([, a]) => a.threadId === threadId);
 
+  // ---------- reminders: ping staff when an appeal has waited too long for an answer ----------
+  const waitingSince = (a) => Math.max(a.openedAt ?? 0, a.lastStaffAt ?? 0);
+  /** Open appeals in a server with how long each has waited for staff (for the weekly report). */
+  const openFor = (guildId, now = Date.now()) => Object.entries(store.data.open)
+    .filter(([, a]) => a.guildId === guildId)
+    .map(([userId, a]) => ({ userId, threadId: a.threadId, waitingHours: (now - waitingSince(a)) / 36e5 }));
+  async function remindTick(now = Date.now()) {
+    let sent = 0;
+    for (const [userId, a] of Object.entries(store.data.open)) {
+      const guild = client.guilds?.get?.(a.guildId);
+      if (!guild) continue;
+      await ctx.withGuild(guild, async () => {
+        const hours = Number(config.appeals?.remindAfterHours ?? 48);
+        if (!hours || now - waitingSince(a) < hours * 36e5) return;
+        if (a.remindedAt && a.remindedAt >= waitingSince(a)) return; // once per wait, not every half hour
+        const role = ctx.findRole(guild, config.modmail?.pingRole ?? 'Moderator');
+        const waited = Math.floor((now - waitingSince(a)) / 36e5);
+        const ok = await client.channels.send(a.threadId, `${role ? `<@&${role.id}> ` : ''}⏰ This ban appeal from <@${userId}> has waited **${waited} hours** for a staff reply. Answer here, or use \`${config.prefix}accept\` / \`${config.prefix}deny\`.`).then(() => true).catch(() => false);
+        if (ok) { a.remindedAt = now; store.save(); sent++; }
+      }).catch(() => {});
+    }
+    return sent;
+  }
+  ctx.appeals = { openFor, remindTick };
+  setInterval(() => remindTick().catch(() => {}), 30 * 60e3).unref?.();
+
   /** The ban record, or null if they aren't banned. */
   async function banOf(guild, userId) {
     try {
@@ -116,6 +142,8 @@ export function setupAppeals(ctx) {
     try {
       const user = await client.users.resolve(found[0]);
       await user.send(`**Staff:** ${message.content}`.slice(0, 3900));
+      found[1].lastStaffAt = Date.now(); // staff answered: the reminder clock starts again
+      store.save();
       await message.react('📨').catch(() => {});
     } catch (err) {
       await message.reply(`⚠️ Couldn't deliver that: ${err.message}`).catch(() => {});

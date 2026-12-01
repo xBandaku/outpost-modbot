@@ -42,6 +42,8 @@ import { setupReminders } from './features/remind.js';
 import { setupSelfCheck } from './features/selfcheck.js';
 import { setupServerSettings } from './features/serversettings.js';
 import { setupWizard } from './features/setup.js';
+import { setupBotStatus } from './features/botstatus.js';
+import { setupCommunity } from './features/community.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // config.json = defaults for every server; each server's !set changes live in data/settings.json.
@@ -109,6 +111,8 @@ setupDigest(ctx); // weekly free games + feeds digest
 setupLfg(ctx); // !lfg posts in the looking-for-group forum
 setupServerStatus(ctx); // self-updating game server status panel
 try { setupDashboard(ctx); } catch (err) { console.warn(`[dashboard] not started: ${err.message}`); } // web dashboard (OAuth2 sign-in with Outpost)
+setupCommunity(ctx); // birthdays, counting channel, !stars, !levelreward
+setupBotStatus(ctx); // !botstatus + one-time notice of features that are on but not set up
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
 // ---------- message routing and !help (src/router.js) ----------

@@ -17,6 +17,8 @@ const AI_ICONS = { harassment: '🗯️', hate: '🚫', threat: '⚠️', sexual
 export function setupModeration(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
   const warnings = new WarningStore(join(ctx.dataDir, 'warnings.json'), { expireDays: config.warnings.expireDays ?? 0 });
+  // Read the expiry from the current server's settings each time, so `!set warnexpiry 90` works per server.
+  Object.defineProperty(warnings, 'expireDays', { get: () => Number(config.warnings?.expireDays ?? 0) || 0, set: () => {} });
   const cases = new CaseStore(join(ctx.dataDir, 'cases.json'));
   const mutes = new JsonFile(join(ctx.dataDir, 'mutes.json'), {}); // "guildId:userId" -> unmute time (ms) or null
   // One spam counter per server (and per spam-limit setting, so !set changes take effect).
@@ -615,9 +617,7 @@ export function setupModeration(ctx) {
     if (process.env.ANTHROPIC_API_KEY) {
       ai = new AiModerator({ model: config.ai.model, maxChecksPerDay: config.ai.maxChecksPerDay });
       console.log(`AI moderation on (${config.ai.model}, report-only).`);
-    } else {
-      console.warn('AI moderation is enabled in config.json but ANTHROPIC_API_KEY is not set in .env; it stays off.');
-    }
+    } // without a key it stays off; botstatus.js reports that once in #automod-log instead of every restart
   }
 
   async function aiReview(message, guild, author) {

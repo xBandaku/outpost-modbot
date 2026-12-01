@@ -77,6 +77,7 @@ export function setupFun(ctx) {
         const msg = p.message ?? (await p.reaction.fetchMessage());
         if (msg.author.bot || p.reaction.count < star.threshold) return;
         const header = `${star.emoji} **${p.reaction.count}** · <#${msg.channelId}>`;
+        ctx.onStar?.({ guildId: guild.id, authorId: msg.author.id, messageId: msg.id, count: p.reaction.count }); // for !stars
         const existing = posted.data[msg.id];
         if (existing) {
           const old = await client.channels.fetchMessage(board.id, existing).catch(() => null);
