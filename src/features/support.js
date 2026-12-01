@@ -162,7 +162,7 @@ export function setupSupport(ctx) {
         embeds: [ctx.card({
           kind: 'info', title: `${cat.emoji} ${cat.name} ticket`, author: user,
           summary: `Hi <@${user.id}>! ${cat.intro ?? LEGACY.intro}`,
-          details: ['🔒 Only you and staff can see this thread.', `✅ Staff can close it with \`${config.prefix}close\` or by reacting ${CLOSE}.`],
+          details: ['🔒 Only you and staff can see this thread.', `✅ Sorted? React ${CLOSE} below to close it. Staff can also use \`${config.prefix}close\`.`],
           footer: `User ID ${user.id}`,
         })],
       });
@@ -205,52 +205,145 @@ export function setupSupport(ctx) {
     return true;
   }
 
-  async function closeThread(guild, threadId, moderator, reason) {
-    const found = byThread(threadId);
-    if (!found) return false;
-    const [entryKey, entry] = found;
-    ctx.stat?.(entry.kind === 'modmail' ? 'modmailClose' : 'ticketClose');
+  // Ticket close panel: after a ticket is closed, staff get these reaction "buttons" in the thread.
+  const PANEL = { transcript: '📜', reopen: '🔓', delete: '⛔' };
+  const isStaff = (m) => m?.permissions?.has(P.ModerateMembers);
+
+  /** Final step for any thread: transcript (if not saved yet), archive, forget it, log it. */
+  async function finishThread(guild, entryKey, entry, thread, moderator, reason) {
+    let sent = entry.transcriptSaved ?? false;
+    if (!sent) {
+      sent = await sendTranscript(guild, thread, entry, moderator, reason).catch((err) => {
+        console.warn(`[transcript] ${err.message}`);
+        return false;
+      });
+    }
     delete open.data.threads[entryKey];
     open.save();
-    const thread = await client.channels.resolve(threadId).catch(() => null);
-    const sent = await sendTranscript(guild, thread, entry, moderator, reason).catch((err) => {
-      console.warn(`[transcript] ${err.message}`);
-      return false;
-    });
-    const user = await client.users.resolve(entry.userId).catch(() => null);
-    if (entry.kind === 'modmail') {
-      await user?.send(`✅ Your conversation with the **Test Server** staff team was closed. (${reason})
-Send another message any time to start a new one.`).catch(() => {});
-    }
-    await client.channels.send(threadId, `✅ Closed by <@${moderator.id}>: ${reason}${sent ? '' : ' (⚠️ transcript could not be saved)'}`).catch(() => {});
+    await client.channels.send(thread.id, `⛔ Closed by <@${moderator.id}>: ${entry.closed?.reason ?? reason}${sent ? '' : ' (⚠️ transcript could not be saved)'}`).catch(() => {});
     await ctx.closeThreadChannel(thread);
     await ctx.log(guild, config.channels.modLog, ctx.card({
       kind: 'create', title: `${entry.kind === 'modmail' ? '📬 Modmail' : '🎫 Ticket'} closed`, author: moderator.user,
       summary: `<@${moderator.id}> closed the ${entry.kind} with <@${entry.userId}>.`,
-      details: [`📝 **Reason:** ${reason}`, `🧵 Thread: <#${threadId}>`, sent ? `📜 Transcript in #${config.modmail?.channel ?? 'modmail'}` : '⚠️ No transcript saved'],
+      details: [`📝 **Reason:** ${entry.closed?.reason ?? reason}`, `🧵 Thread: <#${thread.id}>`, sent ? `📜 Transcript in #${config.modmail?.channel ?? 'modmail'}` : '⚠️ No transcript saved'],
+    }));
+    return sent;
+  }
+
+  /**
+   * Closing. Modmail closes straight away (as before). A ticket instead:
+   * 1. removes the member from the thread and tells them, 2. frees them to open a new ticket,
+   * 3. leaves a staff panel in the thread: 📜 save transcript · 🔓 reopen · ⛔ close for good.
+   */
+  async function closeThread(guild, threadId, closer, reason) {
+    const found = byThread(threadId);
+    if (!found) return false;
+    const [entryKey, entry] = found;
+    if (entry.closed) return false; // already waiting on the staff panel
+    const thread = await client.channels.resolve(threadId).catch(() => null);
+    const user = await client.users.resolve(entry.userId).catch(() => null);
+    ctx.stat?.(entry.kind === 'modmail' ? 'modmailClose' : 'ticketClose');
+
+    if (entry.kind === 'modmail') {
+      await user?.send(`✅ Your conversation with the **${guild.name}** staff team was closed. (${reason})\nSend another message any time to start a new one.`).catch(() => {});
+      await finishThread(guild, entryKey, entry, thread, closer, reason);
+      return true;
+    }
+
+    const byMember = closer.id === entry.userId;
+    await thread?.members?.remove?.(entry.userId).catch((err) => console.warn(`[tickets] couldn't remove ${entry.userId} from ${threadId}: ${err.message}`));
+    await user?.send(`✅ Your **${entry.category ?? 'support'}** ticket in **${guild.name}** was closed${byMember ? '' : ` by staff (${reason})`}. React on the ticket panel any time to open a new one.`).catch(() => {});
+    const panel = await client.channels.send(threadId, { embeds: [ctx.card({
+      kind: 'update', title: '🔒 Ticket closed',
+      summary: `Closed by <@${closer.id}>${byMember ? ' (the member)' : ''}. <@${entry.userId}> has been removed from this thread.`,
+      details: [
+        `📝 **Reason:** ${reason}`,
+        '',
+        '**Staff controls** (react):',
+        `${PANEL.transcript} Save a transcript to #${config.modmail?.channel ?? 'modmail'}`,
+        `${PANEL.reopen} Reopen: add the member back`,
+        `${PANEL.delete} Close for good: save the transcript (if not done) and archive the thread`,
+      ],
+      footer: `User ID ${entry.userId}`,
+    })] });
+    for (const e of Object.values(PANEL)) await panel?.react?.(e).catch(() => {});
+    // Free the member's ticket slot: keep this one under its own key while staff decide.
+    delete open.data.threads[entryKey];
+    open.data.threads[`closed:${threadId}`] = { ...entry, closed: { byId: closer.id, reason, at: Date.now() }, panelId: panel?.id ?? null };
+    open.save();
+    await ctx.log(guild, config.channels.modLog, ctx.card({
+      kind: 'update', title: '🔒 Ticket closed (waiting for staff)', author: closer.user,
+      summary: `<@${closer.id}> closed the ticket with <@${entry.userId}>. Staff can save a transcript, reopen it, or close it for good in <#${threadId}>.`,
+      details: [`📝 **Reason:** ${reason}`],
     }));
     return true;
   }
   ctx.closeSupportThread = closeThread;
 
   ctx.command({
-    name: 'close', category: 'Moderation', perm: P.ModerateMembers, usage: 'close [reason]', description: 'close this modmail or ticket thread (saves a transcript)',
+    name: 'close', category: 'Moderation', perm: P.ModerateMembers, usage: 'close [reason]', description: 'close this modmail or ticket thread',
     run: async ({ message, guild, moderator, args }) => {
-      if (!byThread(message.channelId)) return message.reply('This command only works inside a modmail or ticket thread.');
+      const found = byThread(message.channelId);
+      if (!found) return message.reply('This command only works inside a modmail or ticket thread.');
+      if (found[1].closed) return message.reply(`This ticket is already closed. Use the reactions on the panel: ${PANEL.transcript} transcript, ${PANEL.reopen} reopen, ${PANEL.delete} close for good.`);
       await closeThread(guild, message.channelId, moderator, args.join(' ') || 'Resolved');
     },
   });
 
   client.on(Events.MessageReactionAdd, async (p) => {
-    if (p.emoji?.name !== CLOSE || p.userId === client.user.id || !byThread(p.channelId)) return;
+    if (p.userId === client.user.id) return;
+    const found = byThread(p.channelId);
+    if (!found) return;
+    const [entryKey, entry] = found;
+    const emoji = p.emoji?.name;
     const guild = client.guilds.get(p.reaction?.guildId) ?? home();
     if (!guild) return;
-    const moderator = await guild.members.resolve(p.userId).catch(() => null);
-    if (!moderator?.permissions.has(P.ModerateMembers)) {
-      const msg = await client.channels.fetchMessage(p.channelId, p.messageId).catch(() => null);
-      await msg?.removeReaction?.(CLOSE, p.userId).catch(() => {});
+    const undo = async () => {
+      const m = await client.channels.fetchMessage(p.channelId, p.messageId).catch(() => null);
+      await m?.removeReaction?.(emoji, p.userId).catch(() => {});
+    };
+    const member = await guild.members.resolve(p.userId).catch(() => null);
+
+    // 🔒 on an open thread: staff, or the member who owns the ticket, can close it.
+    if (emoji === CLOSE && !entry.closed) {
+      const owner = entry.kind === 'ticket' && p.userId === entry.userId;
+      if (!isStaff(member) && !owner) return undo();
+      const reason = owner ? 'Closed by the member' : 'Closed with 🔒';
+      await closeThread(guild, p.channelId, member ?? { id: p.userId }, reason).catch((err) => console.warn(`[close] ${err.message}`));
       return;
     }
-    await closeThread(guild, p.channelId, moderator, 'Closed with 🔒').catch((err) => console.warn(`[close] ${err.message}`));
+
+    // Staff panel on a closed ticket.
+    if (!entry.closed || p.messageId !== entry.panelId || !Object.values(PANEL).includes(emoji)) return;
+    if (!isStaff(member)) return undo();
+    const thread = await client.channels.resolve(p.channelId).catch(() => null);
+    try {
+      if (emoji === PANEL.transcript) {
+        const ok = await sendTranscript(guild, thread, entry, member, entry.closed.reason);
+        if (ok) {
+          entry.transcriptSaved = true;
+          open.save();
+        }
+        await client.channels.send(p.channelId, ok ? `📜 Transcript saved to #${config.modmail?.channel ?? 'modmail'} by <@${p.userId}>.` : '⚠️ Could not save the transcript.');
+        await undo(); // so it can be pressed again later
+      } else if (emoji === PANEL.reopen) {
+        if (open.data.threads[key('ticket', entry.userId)]) {
+          await undo();
+          return client.channels.send(p.channelId, `<@${entry.userId}> already has another open ticket, so this one can't be reopened.`);
+        }
+        await thread.members.add(entry.userId);
+        delete open.data.threads[entryKey];
+        // Forget "transcript saved": the conversation continues, so closing again needs a fresh one.
+        const { closed: _closed, panelId: _panel, transcriptSaved: _saved, ...rest } = entry;
+        open.data.threads[key('ticket', entry.userId)] = rest;
+        open.save();
+        await client.channels.send(p.channelId, `🔓 Reopened by <@${p.userId}>. Welcome back <@${entry.userId}>!`);
+      } else if (emoji === PANEL.delete) {
+        await finishThread(guild, entryKey, entry, thread, member, entry.closed.reason);
+      }
+    } catch (err) {
+      console.warn(`[tickets] panel ${emoji}: ${err.message}`);
+      await client.channels.send(p.channelId, `⚠️ That didn't work: ${err.message}`).catch(() => {});
+    }
   });
 }
