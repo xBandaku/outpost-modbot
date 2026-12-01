@@ -79,7 +79,14 @@ ctx.command({
     const sections = [...byCategory.entries()]
       .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
       .map(([cat, lines]) => `**${cat}**\n${lines.join('\n')}`);
-    await message.reply(sections.join('\n\n'));
+    // Outpost caps a message at 4,000 characters; send the list in chunks so new commands can't break it.
+    const chunks = [''];
+    for (const section of sections) {
+      if (chunks.at(-1).length + section.length + 2 > 1900) chunks.push('');
+      chunks[chunks.length - 1] += (chunks.at(-1) ? '\n\n' : '') + section;
+    }
+    await message.reply(chunks[0]);
+    for (const extra of chunks.slice(1)) await client.channels.send(message.channelId, extra);
   },
 });
 
