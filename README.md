@@ -33,7 +33,7 @@ A moderation and community bot for Outpost (Fluxer).
    transcript to `#modmail`, 🔓 reopen (adds the member back), ⛔ close for good (saves a transcript if
    needed, then archives). Modmail threads close straight away with a transcript, as before.
    **Log controls**: automod, AI-flag and edit cards have jump links plus reaction "buttons" (Outpost has no
-   real buttons): 🗑️ delete the message, ⏱️ 1h timeout, 👢 kick, 🔨 ban. The reactor needs that permission
+   real buttons): 🗑️ delete the message, ⏱️ 1h timeout, 👢 kick, 🔨 ban. The person reacting needs that permission
    and must outrank the member.
    **Auto-delete**: the bot's command replies (and the command) disappear after 10 seconds, except
    commands listed in `autoDelete.keep`.
@@ -181,6 +181,9 @@ and the mod log as "via dashboard".
 * Needs `DASHBOARD_CLIENT_SECRET` in `.env` and the redirect URI `https://headbot.unknowngamer.dev/auth/callback`
   registered on the bot's application page. Without the secret the page says sign-in isn't set up.
 * `config.json` → `dashboard`: `enabled`, `port`, `publicUrl`, `clientId`.
+* Running a second copy somewhere else (e.g. on a PC)? Override per machine in `.env` with `DASHBOARD_PUBLIC_URL`
+  (e.g. `http://localhost:8787`), `DASHBOARD_HOST` (`127.0.0.1` keeps it on that computer), `DASHBOARD_PORT` and
+  `DASHBOARD_CLIENT_ID`, and register `<DASHBOARD_PUBLIC_URL>/auth/callback` on that bot's application.
 
 ## Off-VPS backups (1.2.0)
 
@@ -284,6 +287,19 @@ More settings added in 1.1:
 | `aiChat.enabled` | `false` | AI chat; turn on per server with `!aichat on` once `AI_CHAT_API_KEY` is set |
 | `aiChat.provider` / `model` / `baseUrl` | `anthropic` / `claude-haiku-5-5` / none | `openai` + `baseUrl` for any OpenAI-compatible API |
 | `aiChat.cooldownSeconds` / `maxRepliesPerDay` | 20 / 200 | Cost and spam limits |
+
+## Per-machine settings (`.env`)
+
+These override `config.json` on one machine, so a PC and the VPS can share the same config:
+
+| Variable | What it does |
+|---|---|
+| `BOT_OWNER_IDS` | Outpost user IDs, comma-separated. Bot owners outrank every server permission: any command on any server, any member regardless of role order (not the server owner), skipped by automod, every server on the dashboard. Only they can use `!reload`, `!backup` and `!apistats`; with none set, those fall back to the server owner |
+| `BACKUP_DIR` | Where nightly backups go on this machine, instead of `backup.dir` |
+| `DASHBOARD_PUBLIC_URL` / `DASHBOARD_HOST` / `DASHBOARD_PORT` / `DASHBOARD_CLIENT_ID` | See [Web dashboard](#web-dashboard-120) |
+
+`!help` shows one category per page as an embed; the person who asked turns pages with the ◀️ ▶️ reactions
+(Outpost has no message buttons). `!help 3` opens page 3, `!help moderation` that category, `!help warn` one command.
 
 ## Tests
 
