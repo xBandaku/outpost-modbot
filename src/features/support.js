@@ -86,17 +86,32 @@ export function setupSupport(ctx) {
 
   // ---------- tickets: react on a panel to get a private thread ----------
 
-  const TICKET = '📩';
+  // Each category is one reaction on the panel, with its own thread name, intro and staff ping.
+  // 📩 is the old single-button panel; it still works and opens a "General" ticket.
+  const LEGACY = { emoji: '📩', name: 'General', intro: "Tell us what's going on, and a staff member will be with you soon." };
+  const categories = () => (config.tickets?.categories?.length ? config.tickets.categories : [LEGACY]);
+  const strip = (e) => (e ?? '').replace(/️/g, '');
+  const categoryFor = (emoji) => [...categories(), LEGACY].find((c) => strip(c.emoji) === strip(emoji));
+  const pingFor = (guild, cat) => {
+    if (cat.pingRole === null) return undefined; // explicitly no ping
+    const role = ctx.findRole(guild, cat.pingRole ?? config.modmail?.pingRole ?? 'Moderator');
+    return role ? `<@&${role.id}>` : undefined;
+  };
 
   ctx.command({
     name: 'ticketpanel', category: 'Setup', perm: P.ManageGuild, usage: 'ticketpanel', description: 'post the "open a ticket" panel here',
     run: async ({ message }) => {
+      const cats = categories();
       const panel = await client.channels.send(message.channelId, { embeds: [ctx.card({
         kind: 'info', title: '🎫 Need help from staff?',
-        summary: `React with ${TICKET} below to open a **private ticket**. Only you and the staff team can see it.`,
-        details: ['Use it for reports, appeals, questions or anything you would rather not say in public.', `You can also just **DM ${client.user.username}** to reach staff.`],
+        summary: `React below to open a **private ticket**. Only you and the staff team can see it.`,
+        details: [
+          ...cats.map((c) => `${c.emoji} **${c.name}**${c.description ? `: ${c.description}` : ''}`),
+          '',
+          `You can also just **DM ${client.user.username}** to reach staff.`,
+        ],
       })] });
-      await panel.react(TICKET);
+      for (const c of cats) await panel.react(c.emoji).catch((e) => console.warn(`[tickets] react ${c.emoji}: ${e.message}`));
       open.data.panels.push(panel.id);
       open.save();
       ctx.markBotDeleted(message.id);
@@ -105,14 +120,16 @@ export function setupSupport(ctx) {
   });
 
   client.on(Events.MessageReactionAdd, async (p) => {
-    if (!config.tickets?.enabled || p.emoji.name !== TICKET || p.userId === client.user.id) return;
+    if (!config.tickets?.enabled || p.userId === client.user.id) return;
     if (!open.data.panels.includes(p.messageId)) return;
+    const cat = categoryFor(p.emoji?.name);
+    if (!cat) return;
     const guild = client.guilds.get(p.reaction?.guildId);
     if (!guild) return;
     const user = p.user ?? (await client.users.resolve(p.userId).catch(() => null));
     // Remove their reaction so the panel stays clean and can be used again.
     const panel = await client.channels.fetchMessage(p.channelId, p.messageId).catch(() => null);
-    await panel?.removeReaction?.(TICKET, p.userId).catch(() => {});
+    await panel?.removeReaction?.(p.emoji.name, p.userId).catch(() => {});
     if (!user || user.bot) return;
 
     const existing = open.data.threads[key('ticket', user.id)];
@@ -122,22 +139,22 @@ export function setupSupport(ctx) {
     }
     try {
       const channel = await client.channels.resolve(p.channelId);
-      const thread = await channel.threads.create({ name: `🎫 ${safeName(user.username)}`, type: ChannelType.PrivateThread, invitable: false, autoArchiveDuration: 10080 });
+      const thread = await channel.threads.create({ name: `${cat.emoji} ${cat.name.toLowerCase()}-${safeName(user.username)}`.slice(0, THREAD_NAME_MAX), type: ChannelType.PrivateThread, invitable: false, autoArchiveDuration: 10080 });
       await thread.members.add(user.id);
       const intro = await client.channels.send(thread.id, {
-        content: `<@${user.id}> ${staffPing(guild) ?? ''}`.trim(),
+        content: `<@${user.id}> ${pingFor(guild, cat) ?? ''}`.trim(),
         embeds: [ctx.card({
-          kind: 'info', title: '🎫 Ticket opened', author: user,
-          summary: `Hi <@${user.id}>! Tell us what's going on, and a staff member will be with you soon.`,
+          kind: 'info', title: `${cat.emoji} ${cat.name} ticket`, author: user,
+          summary: `Hi <@${user.id}>! ${cat.intro ?? LEGACY.intro}`,
           details: ['🔒 Only you and staff can see this thread.', `✅ Staff can close it with \`${config.prefix}close\` or by reacting ${CLOSE}.`],
           footer: `User ID ${user.id}`,
         })],
       });
       await intro?.react?.(CLOSE).catch(() => {});
-      open.data.threads[key('ticket', user.id)] = { userId: user.id, threadId: thread.id, guildId: guild.id, kind: 'ticket', openedAt: Date.now() };
+      open.data.threads[key('ticket', user.id)] = { userId: user.id, threadId: thread.id, guildId: guild.id, kind: 'ticket', category: cat.name, openedAt: Date.now() };
       open.save();
       await ctx.log(guild, config.channels.modLog, ctx.card({
-        kind: 'info', title: '🎫 Ticket opened', author: user, summary: `<@${user.id}> opened a ticket: <#${thread.id}>.`,
+        kind: 'info', title: `${cat.emoji} Ticket opened: ${cat.name}`, author: user, summary: `<@${user.id}> opened a **${cat.name}** ticket: <#${thread.id}>.`,
       }));
     } catch (err) {
       console.warn(`[tickets] ${err.message}`);
@@ -151,7 +168,7 @@ export function setupSupport(ctx) {
     const dest = ctx.findChannel(guild, config.modmail?.channel ?? 'modmail');
     if (!dest || !thread?.messages?.fetch) return false;
     const user = await client.users.resolve(entry.userId).catch(() => null);
-    const label = entry.kind === 'modmail' ? 'Modmail' : 'Ticket';
+    const label = entry.kind === 'modmail' ? 'Modmail' : `${entry.category ?? 'General'} ticket`;
     const messages = await fetchHistory(thread);
     const text = formatTranscript(messages, {
       title: `${label} transcript: ${thread.name ?? thread.id}`,

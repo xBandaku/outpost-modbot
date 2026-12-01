@@ -176,7 +176,12 @@
     "pingRole": "Moderator"
   },
   "tickets": {
-    "enabled": true
+    "enabled": true,
+    "categories": [
+      { "emoji": "🚨", "name": "Report", "description": "report a member or something you saw", "pingRole": "Moderator", "intro": "Who are you reporting, and what happened? Screenshots or message links help a lot." },
+      { "emoji": "📝", "name": "Appeal", "description": "appeal a warning, timeout or mute", "pingRole": "Admin", "intro": "Which action are you appealing (case number if you have it), and why should it be changed?" },
+      { "emoji": "❓", "name": "Question", "description": "anything else for the staff team", "pingRole": "Moderator", "intro": "What can we help you with?" }
+    ]
   },
   "leveling": {
     "enabled": true,

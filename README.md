@@ -15,7 +15,9 @@ A moderation and community bot for Outpost (Fluxer).
 6. **Fun**: ⭐ starboard (3 stars → `#starboard`), giveaways, `!serverinfo`, `!userinfo`.
 7. **Modmail**: DM the bot and a thread opens in `#modmail` (Moderators are pinged). Staff replies
    go back to the member; lines starting with `//` stay as internal notes.
-8. **Tickets**: `!ticketpanel` posts a react-to-open panel; each ticket is a private thread. `!close` or a 🔒
+8. **Tickets**: `!ticketpanel` posts a panel with one reaction per category (🚨 Report, 📝 Appeal,
+   ❓ Question by default; edit `tickets.categories`). Each ticket is a private thread named for its category,
+   with its own intro and staff ping (Appeals ping Admin). One open ticket per member. Old 📩 panels still work. `!close` or a 🔒
    reaction (staff only) ends a ticket or modmail and posts a `.txt` **transcript** to `#modmail`.
    **Log controls**: automod, AI-flag and edit cards have jump links plus reaction "buttons" (Outpost has no
    real buttons): 🗑️ delete the message, ⏱️ 1h timeout, 👢 kick, 🔨 ban. The reactor needs that permission
