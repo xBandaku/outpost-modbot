@@ -42,6 +42,7 @@ export function setupSupport(ctx) {
     await intro?.react?.(CLOSE).catch(() => {});
     open.data.threads[key('modmail', user.id)] = { userId: user.id, threadId: thread.id, guildId: guild.id, kind: 'modmail', openedAt: Date.now() };
     open.save();
+    ctx.stat?.('modmailOpen');
     return thread.id;
   }
 
@@ -153,6 +154,8 @@ export function setupSupport(ctx) {
       await intro?.react?.(CLOSE).catch(() => {});
       open.data.threads[key('ticket', user.id)] = { userId: user.id, threadId: thread.id, guildId: guild.id, kind: 'ticket', category: cat.name, openedAt: Date.now() };
       open.save();
+      ctx.stat?.('ticketOpen');
+      ctx.stat?.(`ticket:${cat.name}`);
       await ctx.log(guild, config.channels.modLog, ctx.card({
         kind: 'info', title: `${cat.emoji} Ticket opened: ${cat.name}`, author: user, summary: `<@${user.id}> opened a **${cat.name}** ticket: <#${thread.id}>.`,
       }));
@@ -191,6 +194,7 @@ export function setupSupport(ctx) {
     const found = byThread(threadId);
     if (!found) return false;
     const [entryKey, entry] = found;
+    ctx.stat?.(entry.kind === 'modmail' ? 'modmailClose' : 'ticketClose');
     delete open.data.threads[entryKey];
     open.save();
     const thread = await client.channels.resolve(threadId).catch(() => null);

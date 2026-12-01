@@ -38,6 +38,7 @@ export function setupProtection(ctx) {
       ctx.markBotDeleted(message.id);
       await message.delete().catch(() => {});
       const reason = 'Honeypot: posted in the do-not-post channel';
+      ctx.stat?.('honeypot');
       let done;
       try {
         if (hp.action === 'timeout') {
@@ -102,6 +103,7 @@ export function setupProtection(ctx) {
 
     const hit = tracker.record(entry.userId, kind);
     if (!hit) return;
+    ctx.stat?.('antinuke');
     try {
       const member = await guild.members.resolve(entry.userId).catch(() => null);
       if (!member) return;

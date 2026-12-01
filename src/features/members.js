@@ -97,6 +97,7 @@ export function setupMembers(ctx) {
 
   client.on(Events.GuildMemberAdd, async (member) => {
     if (member.user.bot) return;
+    ctx.stat?.('join');
     const { guild } = member;
     const ageDays = accountAgeDays(member.id);
     const isNew = config.newAccountDays && ageDays < config.newAccountDays;
@@ -158,6 +159,7 @@ export function setupMembers(ctx) {
 
   client.on(Events.GuildMemberRemove, async (member) => {
     if (member.user?.bot) return;
+    ctx.stat?.('leave');
     await new Promise((r) => setTimeout(r, 2000)); // let the ban/kick events arrive first
     const removed = ctx.removals.take(member.id) || (await auditSaysRemoved(member.guild, member.id));
 

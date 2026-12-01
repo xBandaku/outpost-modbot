@@ -60,6 +60,7 @@ export function setupReport(ctx) {
         messageId: reported?.id,
       });
       lastReport.set(reporter.id, Date.now());
+      ctx.stat?.('report');
       await tell('🚩 Thanks, your report was sent to the staff team. Only staff can see it.');
     },
   });

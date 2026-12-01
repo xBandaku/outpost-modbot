@@ -57,6 +57,7 @@ export function setupAppeals(ctx) {
       })],
     });
     store.data.open[user.id] = { threadId: thread.id, guildId: guild.id, openedAt: Date.now() };
+    ctx.stat?.('appealOpen');
     store.save();
     return thread.id;
   }
@@ -124,6 +125,7 @@ export function setupAppeals(ctx) {
     }
     delete store.data.open[userId];
     store.save();
+    ctx.stat?.(accepted ? 'appealAccept' : 'appealDeny');
 
     const user = await client.users.resolve(userId).catch(() => null);
     const invite = cfg.inviteUrl ? `\nRejoin here: ${cfg.inviteUrl}` : '';

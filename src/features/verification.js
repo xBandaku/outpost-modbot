@@ -50,6 +50,7 @@ export function setupVerification(ctx) {
       const age = accountAgeDays(member.id);
       const minDays = v.minAccountAgeDays ?? 0;
       if (minDays > 0 && age < minDays) {
+        ctx.stat?.('verifyRefused');
         await member.user.send?.(`Your account is too new to join **${guild.name}** yet. Please try again in ${Math.ceil(minDays - age)} day(s).`).catch(() => {});
         await ctx.log(guild, config.channels.modLog, ctx.card({
           kind: 'danger', title: '🚧 Verification refused', author: member.user,
@@ -60,6 +61,7 @@ export function setupVerification(ctx) {
       }
 
       await member.roles.add(role.id);
+      ctx.stat?.('verify');
       await ctx.log(guild, config.channels.modLog, ctx.card({
         kind: 'create', title: '✅ Member verified', author: member.user,
         summary: `<@${member.id}> verified and got <@&${role.id}>.`,

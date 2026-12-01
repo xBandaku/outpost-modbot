@@ -20,6 +20,7 @@ import { setupLogActions } from './features/logactions.js';
 import { setupVerification } from './features/verification.js';
 import { setupAppeals } from './features/appeals.js';
 import { setupReport } from './features/report.js';
+import { setupSummary } from './features/summary.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
@@ -38,6 +39,7 @@ const client = await Client.fromDiscovery(OUTPOST_URL, { cache: { messages: conf
 const ctx = createContext({ client, config, dataDir: join(ROOT, 'data'), appUrl: OUTPOST_URL.replace(/\/$/, '') });
 ctx.removals = new RecentRemovals();
 
+setupSummary(ctx); // first, so ctx.stat exists for everything else
 setupModeration(ctx);
 setupMembers(ctx);
 setupLogging(ctx);

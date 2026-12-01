@@ -41,7 +41,11 @@ A moderation and community bot for Outpost (Fluxer).
     them in the thread, then `!accept [note]` unbans them or `!deny [reason]` refuses, which blocks new
     appeals for `appeals.cooldownDays` (30). Either way they're told, and a transcript is saved.
     Set `appeals.inviteUrl` to include a rejoin link when an appeal is accepted.
-16. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
+16. **Weekly mod summary**: every Monday at 09:00 (the PC's clock) a 📊 recap of the past 7 days goes to
+    `#logs`: actions by type, most active mods, automod removals by rule, AI flags, reports, tickets, appeals,
+    joins, leaves and verifications, each compared with the week before. `!modsummary [days]` shows one any
+    time. Change the day/hour in `summary` (`weekday` 0 = Sunday). Counts start from this update.
+17. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
 
 Chat logs (edits/deletes) go to `#message-log`; server changes go to `#logs`.
 
@@ -53,6 +57,7 @@ commands the person asking can use.
 | Command | Who | What |
 |---|---|---|
 | `!help`, `!serverinfo`, `!userinfo [@user]` | everyone | info |
+| `!modsummary [days]` | Time out members (Admin, Moderator) | moderation recap for the last 7 (up to 60) days |
 | `!report reason` (as a reply), `!report @user reason` | everyone | private report to staff: the command is deleted at once, the reporter is thanked by DM, and a 🚩 card with a jump link and 🗑️⏱️👢🔨 reactions goes to `#automod-log`. One report per minute per person |
 | `!warn`, `!warnings`, `!clearwarns`, `!timeout`, `!untimeout`, `!history`, `!case` | Time out members (Admin, Moderator) | warnings, timeouts, case records |
 | `!note @user text`, `!reason 12 new reason` | Time out members (Admin, Moderator) | staff-only note on a record (no punishment, not sent to them); fix a case's reason. Editing someone else's case needs Manage server; old reasons are kept and shown in `!case` |

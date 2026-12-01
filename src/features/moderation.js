@@ -313,6 +313,8 @@ export function setupModeration(ctx) {
     // Edits skip the spam counter: editing isn't sending a new message.
     const hit = checkMessage(message, config.automod, edited ? null : tracker);
     if (!hit) return false;
+    ctx.stat?.('automod');
+    ctx.stat?.(`automod:${hit.rule}`);
 
     if (config.automod.deleteOnViolation) {
       ctx.markBotDeleted(message.id);
@@ -355,6 +357,7 @@ export function setupModeration(ctx) {
     if (chName && (config.automod.ignoreChannels ?? []).includes(chName)) return;
     const verdict = await ai.check(message.content);
     if (!verdict?.flagged || !meetsSeverity(verdict.severity, config.ai.reportMinSeverity)) return;
+    ctx.stat?.('aiFlag');
     const severity = { low: '🟡 Low', medium: '🟠 Medium', high: '🔴 High' }[verdict.severity] ?? verdict.severity;
     const details = [
       `${AI_ICONS[verdict.category] ?? '❓'} **Category:** ${verdict.category.replace('_', ' ')} · **Severity:** ${severity}`,
