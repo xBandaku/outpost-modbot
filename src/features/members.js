@@ -131,11 +131,13 @@ export function setupMembers(ctx) {
 
     const burst = raid?.record();
     if (burst) {
+      ctx.stat?.('raid');
       const modRole = ctx.findRole(guild, 'Moderator');
+      const raidMode = await ctx.startRaidMode?.(guild).catch((e) => `⚠️ Couldn't start raid mode: ${e.message}`);
       await ctx.log(guild, config.channels.automodLog, ctx.card({
         kind: 'danger', title: '🚨 Possible raid',
         summary: `**${burst} people** joined in the last ${config.raid.perSeconds} seconds.`,
-        details: ['• Consider pausing invites: **Community settings → Invites → Pause invites**', '• Check the recent joins in the log for new accounts'],
+        details: [raidMode, '• Consider pausing invites: **Community settings → Invites → Pause invites**', '• Check the recent joins in the log for new accounts'].filter(Boolean),
       }), modRole ? `<@&${modRole.id}>` : undefined);
     }
   });

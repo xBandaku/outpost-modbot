@@ -23,6 +23,7 @@ import { setupReport } from './features/report.js';
 import { setupSummary } from './features/summary.js';
 import { setupBackup } from './features/backup.js';
 import { setupPolls } from './features/poll.js';
+import { setupGuard } from './features/guard.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
@@ -58,6 +59,7 @@ setupVerification(ctx); // ✅ gate before the Member role
 setupReport(ctx); // !report to staff
 setupBackup(ctx, { projectRoot: ROOT }); // nightly copy of data/ to OneDrive
 setupPolls(ctx); // !poll in #polls
+setupGuard(ctx); // alt detection + raid mode slowmode
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
 // ---------- !help, built from every registered command ----------

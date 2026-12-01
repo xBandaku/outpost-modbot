@@ -140,7 +140,14 @@
     "enabled": true,
     "joins": 8,
     "perSeconds": 30,
-    "cooldownMinutes": 5
+    "cooldownMinutes": 5,
+    "slowmodeSeconds": 30,
+    "slowmodeMinutes": 10,
+    "slowmodeChannels": ["hangout", "memes", "desk-setups", "pet-pics"]
+  },
+  "altDetection": {
+    "enabled": true,
+    "rememberDays": 180
   },
   "newAccountDays": 7,
   "reactionRoles": {

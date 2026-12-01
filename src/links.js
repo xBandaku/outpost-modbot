@@ -25,7 +25,7 @@ export function extractHosts(text) {
 /** host and every parent domain: a.b.example.com → [a.b.example.com, b.example.com, example.com] */
 const withParents = (host) => host.split('.').map((_, i, parts) => parts.slice(i).join('.')).slice(0, -1);
 
-function editDistance(a, b) {
+export function editDistance(a, b) {
   const row = Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     let prev = row[0];

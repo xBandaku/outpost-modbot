@@ -12,6 +12,11 @@ A moderation and community bot for Outpost (Fluxer).
 2. **Staff commands** with numbered cases (see the table below). Every action is a case in `#logs`.
 3. **Joins and leaves**: auto **Member** role, welcome/goodbye in `#hangout` (no goodbye for kicks
    and bans), account-age flags for new accounts, and a raid alert (8+ joins in 30s pings Moderators).
+   A raid also turns on **raid mode**: 30s slowmode in `raid.slowmodeChannels` for 10 minutes, then the old
+   slowmode comes back (`!raidmode on [minutes]` / `!raidmode off` by hand).
+   **Alt detection**: when someone joins with a name like a member banned in the last 180 days (ignoring
+   numbers, symbols and look-alike letters, e.g. `T0xicGamer_2` vs `ToxicGamer`), a 🕵️ card with
+   ⏱️👢🔨 reactions goes to `#automod-log`. Nothing happens automatically.
 4. **Server logging** to `#logs`: message edits and deletes (with the text), server changes from the
    activity log *with who made them*, and voice joins, leaves and moves.
 5. **Self-assign roles**: `!rolemenu` posts a react-for-role menu (Twitch, YouTube, Free Games,
@@ -82,6 +87,7 @@ commands the person asking can use.
 | `!ticketpanel`, `!close` | Manage messages | ticket panel / close a ticket or modmail thread |
 | `!schedule in\|every 2h #channel text`, `!schedules`, `!unschedule 3` | Manage messages | scheduled posts |
 | `!lockdown [#channel]`, `!unlock`, `!slowmode 10s` | Manage channels | lock a channel, slowmode |
+| `!raidmode on [minutes]`, `!raidmode off` | Manage channels | slowmode on the busy channels during a raid |
 | `!verifypanel` | Manage server | post the ✅ verification panel in the current channel |
 | `!backup` | Manage server | back up the bot's data now |
 | `!welcomepreview`, `!reload` | Manage server | preview the welcome card, reload `config.json` |
