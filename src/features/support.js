@@ -330,6 +330,8 @@ export function setupSupport(ctx) {
       if (!isStaff(member) && !owner) return undo();
       const reason = owner ? 'Closed by the member' : 'Closed with 🔒';
       await closeThread(guild, p.channelId, member ?? { id: p.userId }, reason).catch((err) => console.warn(`[close] ${err.message}`));
+      // Clear their 🔒, or after a reopen clicking it would remove the old reaction instead of closing.
+      await undo();
       return;
     }
 

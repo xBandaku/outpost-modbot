@@ -84,3 +84,24 @@ test('mute records survive a bot restart', async () => {
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(w.dataDir, 'mutes.json'), 'utf8'))), ['g:30000']);
   assert.deepEqual(Object.keys(JSON.parse(readFileSync(join(w.dataDir, 'evasion.json'), 'utf8'))), ['g:30000']);
 });
+
+test('a mute given by hand is still restored when Outpost only sends a partial member on leave', async () => {
+  const w = world();
+  // Muted by hand while here: Outpost sends a member update with the Muted role.
+  await w.fire('guildMemberUpdate', w.member({ roles: [MUTED] }));
+  // They leave, and the leave event carries no roles at all.
+  await w.fire('guildMemberRemove', { id: '30000', partial: true, guild: w.member().guild, user: { id: '30000' } });
+  const back = w.member();
+  await w.fire('guildMemberAdd', back);
+  assert.deepEqual(back.done, ['role mutedRole']);
+});
+
+test('removing the Muted role by hand clears the record, so rejoining is clean', async () => {
+  const w = world();
+  await w.fire('guildMemberUpdate', w.member({ roles: [MUTED] }));
+  await w.fire('guildMemberUpdate', w.member({ roles: [] }));
+  await w.fire('guildMemberRemove', w.member());
+  const back = w.member();
+  await w.fire('guildMemberAdd', back);
+  assert.deepEqual(back.done, []);
+});

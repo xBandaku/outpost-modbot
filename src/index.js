@@ -93,16 +93,22 @@ async function handleCommand(message, guild, author) {
   // Auto-delete: the bot's replies to this command (and the command itself) vanish after N seconds,
   // except for commands whose output people want to keep reading (see autoDelete.keep).
   const ad = config.autoDelete ?? {};
-  const secs = ad.commandReplySeconds ?? 0;
-  if (secs > 0 && !(ad.keep ?? []).includes(command.name)) {
-    const original = message.reply.bind(message);
-    message.reply = async (...a) => {
-      const sent = await original(...a);
-      ctx.autoDelete(sent, secs);
-      return sent;
-    };
-    if (ad.deleteCommand) ctx.autoDelete(message, secs);
-  }
+  const secs = (ad.commandReplySeconds ?? 0) > 0 && !(ad.keep ?? []).includes(command.name) ? ad.commandReplySeconds : 0;
+  // Replies quote the command message. If that message is already gone (deleted by someone, or by
+  // a ban's message clean-up), quoting it fails; post a normal message instead so the result still shows.
+  const original = message.reply.bind(message);
+  message.reply = async (...a) => {
+    let sent;
+    try {
+      sent = await original(...a);
+    } catch (err) {
+      if (err?.code !== 'UNKNOWN_MESSAGE' && err?.statusCode !== 404) throw err;
+      sent = await client.channels.send(message.channelId, a[0]);
+    }
+    ctx.autoDelete(sent, secs);
+    return sent;
+  };
+  if (secs > 0 && ad.deleteCommand) ctx.autoDelete(message, secs);
   if (command.perm && !author.permissions.has(command.perm)) {
     return message.reply("You don't have permission to use that command.");
   }

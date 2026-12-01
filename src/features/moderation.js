@@ -124,19 +124,41 @@ export function setupModeration(ctx) {
   const leftTimedOut = new JsonFile(join(ctx.dataDir, 'evasion.json'), {});
   const untilMs = (v) => (v ? new Date(v).getTime() : 0);
 
-  client.on(Events.GuildMemberRemove, (member) => {
-    if (!member?.guild || member.user?.bot) return;
+  /**
+   * Keeps the record of who is muted / timed out up to date while they're still here. When someone
+   * leaves, Outpost may only send a partial member with no roles or timeout, so the record has to
+   * exist before then. Mutes given with !mute are already recorded; this catches ones given by hand.
+   */
+  function notePunishment(member, { roleChanged = true } = {}) {
+    if (!member?.guild || member.partial || member.user?.bot) return;
     const key = `${member.guild.id}:${member.id}`;
     const role = ctx.findRole(member.guild, config.roles.muted);
-    // A Muted role given by hand (not with !mute) has no record yet: keep it until someone unmutes them.
-    if (role && member.roles?.cache?.has?.(role.id) && !(key in mutes.data)) {
-      mutes.data[key] = null;
+    const hasRole = !!(role && member.roles?.cache?.has?.(role.id));
+    if (hasRole && !(key in mutes.data)) {
+      mutes.data[key] = null; // muted by hand: keep it until someone unmutes them
+      mutes.save();
+    } else if (!hasRole && roleChanged && key in mutes.data && role) {
+      delete mutes.data[key]; // unmuted by hand
       mutes.save();
     }
-    const timeoutEnd = untilMs(member.communicationDisabledUntil);
-    if (timeoutEnd > Date.now()) {
-      leftTimedOut.data[key] = timeoutEnd;
+    const end = untilMs(member.communicationDisabledUntil);
+    if (end > Date.now() && leftTimedOut.data[key] !== end) {
+      leftTimedOut.data[key] = end;
       leftTimedOut.save();
+    } else if (end <= Date.now() && key in leftTimedOut.data) {
+      delete leftTimedOut.data[key]; // timeout ended or removed
+      leftTimedOut.save();
+    }
+  }
+  ctx.notePunishment = notePunishment;
+
+  client.on(Events.GuildMemberUpdate, (_old, member) => notePunishment(member ?? _old));
+  client.on(Events.GuildMemberRemove, (member) => notePunishment(member, { roleChanged: false }));
+  client.on(Events.Ready, async () => {
+    // Catch up on anyone muted or timed out while the bot was offline.
+    for (const guild of ctx.guildList()) {
+      const all = await guild.members.fetch?.({ limit: 1000 }).catch(() => null);
+      for (const m of all?.values?.() ?? []) notePunishment(m, { roleChanged: false });
     }
   });
 
