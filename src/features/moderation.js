@@ -284,12 +284,14 @@ export function setupModeration(ctx) {
       action = `Deleted + ${config.automod.spam.timeoutMinutes}m timeout`;
       cases.add(guild.id, { userId: author.id, type: 'automod', moderatorId: client.user.id, reason: `${hit.rule}: ${hit.detail}`, duration: `${config.automod.spam.timeoutMinutes}m` });
     }
-    await ctx.log(guild, config.channels.automodLog, ctx.card({
+    const deleted = config.automod.deleteOnViolation;
+    const logMsg = await ctx.log(guild, config.channels.automodLog, ctx.card({
       kind: 'automod', title: `🤖 Automod: ${hit.rule}${edited ? ' (edited message)' : ''}`, author: author.user,
-      summary: `Removed ${edited ? 'an edited' : 'a'} message from <@${author.id}> in <#${message.channelId}>.`,
-      details: [`🔎 **Why:** ${hit.detail}`, `⚡ **Action:** ${action}`, quote(message.content)],
+      summary: `${deleted ? 'Removed' : 'Flagged'} ${edited ? 'an edited' : 'a'} message from <@${author.id}> in <#${message.channelId}>.${deleted ? '' : ` ${ctx.jumpLink(guild.id, message.channelId, message.id)}`}`,
+      details: [`🔎 **Why:** ${hit.detail}`, `⚡ **Action:** ${action}`, quote(message.content), '🎛️ React to act: ⏱️ timeout 1h · 👢 kick · 🔨 ban'],
       footer: `User ID ${author.id}`,
     }));
+    await ctx.attachActions?.(logMsg, { guildId: guild.id, targetId: author.id, channelId: message.channelId, messageId: deleted ? undefined : message.id });
     return true;
   }
 
@@ -318,11 +320,13 @@ export function setupModeration(ctx) {
       quote(message.content),
     ];
     if (verdict.category === 'self_harm') details.push('💙 **Possible self-harm.** Please check in with them kindly and privately. Do not punish.');
-    await ctx.log(guild, config.channels.automodLog, ctx.card({
+    details.push('🎛️ React to act: 🗑️ delete · ⏱️ timeout 1h · 👢 kick · 🔨 ban');
+    const logMsg = await ctx.log(guild, config.channels.automodLog, ctx.card({
       kind: 'automod', title: '🧠 AI flag: needs a moderator', author: author.user,
       summary: `The AI flagged a message from <@${author.id}> in <#${message.channelId}>. Nothing was deleted. ${ctx.jumpLink(guild.id, message.channelId, message.id)}`,
       details, footer: `User ID ${author.id}`,
     }));
+    await ctx.attachActions?.(logMsg, { guildId: guild.id, targetId: author.id, channelId: message.channelId, messageId: message.id });
   }
 
   // ---------- hooks used by index.js ----------

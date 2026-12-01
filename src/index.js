@@ -16,6 +16,7 @@ import { setupSupport } from './features/support.js';
 import { setupLevels } from './features/levels.js';
 import { setupSchedule } from './features/schedule.js';
 import { setupProtection } from './features/protection.js';
+import { setupLogActions } from './features/logactions.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
@@ -44,6 +45,7 @@ setupSupport(ctx);
 setupLevels(ctx);
 setupSchedule(ctx);
 setupProtection(ctx); // honeypot + anti-nuke
+setupLogActions(ctx); // reaction controls on log cards
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
 // ---------- !help, built from every registered command ----------
@@ -71,6 +73,20 @@ async function handleCommand(message, guild, author) {
   const [name, ...args] = message.content.slice(config.prefix.length).trim().split(/\s+/);
   const command = ctx.commands.get(name?.toLowerCase());
   if (!command) return;
+
+  // Auto-delete: the bot's replies to this command (and the command itself) vanish after N seconds,
+  // except for commands whose output people want to keep reading (see autoDelete.keep).
+  const ad = config.autoDelete ?? {};
+  const secs = ad.commandReplySeconds ?? 0;
+  if (secs > 0 && !(ad.keep ?? []).includes(command.name)) {
+    const original = message.reply.bind(message);
+    message.reply = async (...a) => {
+      const sent = await original(...a);
+      ctx.autoDelete(sent, secs);
+      return sent;
+    };
+    if (ad.deleteCommand) ctx.autoDelete(message, secs);
+  }
   if (command.perm && !author.permissions.has(command.perm)) {
     return message.reply("You don't have permission to use that command.");
   }

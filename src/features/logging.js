@@ -28,12 +28,14 @@ export function setupLogging(ctx) {
       if (!oldMessage || oldMessage.content === newMessage.content) return; // unknown before-text, or only an embed loaded
       const guild = newMessage.guild ?? (await newMessage.resolveGuild().catch(() => null));
       if (!guild || ignored(guild, newMessage.channelId)) return;
-      await ctx.log(guild, chatChannel(guild), ctx.card({
+      const logMsg = await ctx.log(guild, chatChannel(guild), ctx.card({
         kind: 'message', title: '✏️ Message edited', author: newMessage.author,
         summary: `<@${newMessage.author.id}> edited a message in <#${newMessage.channelId}>. ${ctx.jumpLink(guild.id, newMessage.channelId, newMessage.id)}`,
         details: [`**Before**\n${quote(oldMessage.content, 700)}`, `**After**\n${quote(newMessage.content, 700)}`],
         footer: `User ID ${newMessage.author.id}`,
       }));
+      // Edits are common, so only the light-touch controls go on these cards.
+      await ctx.attachActions?.(logMsg, { guildId: guild.id, targetId: newMessage.author.id, channelId: newMessage.channelId, messageId: newMessage.id }, ['🗑️', '⏱️']);
     });
 
     client.on(Events.MessageDelete, async (message) => {

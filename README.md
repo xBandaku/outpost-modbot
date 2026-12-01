@@ -15,7 +15,13 @@ A moderation and community bot for Outpost (Fluxer).
 6. **Fun**: ⭐ starboard (3 stars → `#starboard`), giveaways, `!serverinfo`, `!userinfo`.
 7. **Modmail**: DM the bot and a thread opens in `#modmail` (Moderators are pinged). Staff replies
    go back to the member; lines starting with `//` stay as internal notes.
-8. **Tickets**: `!ticketpanel` posts a react-to-open panel; each ticket is a private thread. `!close` ends one.
+8. **Tickets**: `!ticketpanel` posts a react-to-open panel; each ticket is a private thread. `!close` or a 🔒
+   reaction (staff only) ends a ticket or modmail and posts a `.txt` **transcript** to `#modmail`.
+   **Log controls**: automod, AI-flag and edit cards have jump links plus reaction "buttons" (Outpost has no
+   real buttons): 🗑️ delete the message, ⏱️ 1h timeout, 👢 kick, 🔨 ban. The reactor needs that permission
+   and must outrank the member.
+   **Auto-delete**: the bot's command replies (and the command) disappear after 10 seconds, except
+   commands listed in `autoDelete.keep`.
 9. **Leveling**: 15–25 XP per message (once a minute). Level 5 gives **Trusted**. `!rank`, `!leaderboard`.
 10. **Scheduled posts**: one-off or repeating announcements that survive restarts.
 11. **Welcome image card** with the member's avatar (`!welcomepreview` to check it).
@@ -134,6 +140,9 @@ server as Outpost instead.
 | `ai.reportMinSeverity` | `low` | Lowest severity to report (`low`, `medium`, `high`) |
 | `ai.minLength` | 4 | Shorter messages (and ones with no letters) are never sent to the AI |
 | `ai.maxChecksPerDay` | 5000 | Hard daily cap on AI checks, to keep costs predictable |
+| `autoDelete.commandReplySeconds` | 10 | Delete command replies after this many seconds (`0` turns it off) |
+| `autoDelete.deleteCommand` / `keep` | `true` / see file | Also delete the `!command` message; commands whose replies are kept |
+| `autoDelete.actionNoticeSeconds` | 15 | How long "✅ banned…" notices from log reactions stay |
 | `channels.modLog` / `automodLog` | `logs` / `automod-log` | Channel names for the logs |
 
 Restart the bot after changing settings. Warnings are saved in `data/warnings.json`.

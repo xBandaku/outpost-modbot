@@ -2,8 +2,10 @@
 import { join } from 'node:path';
 import { Events, ChannelType } from '@fluxerjs/core';
 import { JsonFile } from '../jsonfile.js';
+import { fetchHistory, formatTranscript } from '../transcript.js';
 
 const THREAD_NAME_MAX = 90;
+const CLOSE = '🔒';
 const safeName = (s) => s.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, THREAD_NAME_MAX) || 'member';
 
 export function setupSupport(ctx) {
@@ -28,15 +30,16 @@ export function setupSupport(ctx) {
     if (!channel) throw new Error(`#${config.modmail.channel} not found`);
     const thread = await channel.threads.create({ name: `📬 ${safeName(user.username)}`, type: ChannelType.PublicThread, autoArchiveDuration: 10080 });
     const member = await guild.members.resolve(user.id).catch(() => null);
-    await client.channels.send(thread.id, {
+    const intro = await client.channels.send(thread.id, {
       content: staffPing(guild),
       embeds: [ctx.card({
         kind: 'info', title: '📬 New modmail', author: user,
         summary: `<@${user.id}> messaged the staff team.${member ? '' : ' ⚠️ They are **not** in the server.'}`,
-        details: ['💬 Type here to reply: your message is sent to them as **Test Server staff**.', '🔒 Lines starting with `//` stay private to staff.', `✅ \`${config.prefix}close [reason]\` when you're done.`],
+        details: ['💬 Type here to reply: your message is sent to them as **Test Server staff**.', '🤫 Lines starting with `//` stay private to staff.', `✅ \`${config.prefix}close [reason]\` or react ${CLOSE} when you're done. A transcript goes to #${config.modmail.channel}.`],
         footer: `User ID ${user.id}`,
       })],
     });
+    await intro?.react?.(CLOSE).catch(() => {});
     open.data.threads[key('modmail', user.id)] = { userId: user.id, threadId: thread.id, guildId: guild.id, kind: 'modmail', openedAt: Date.now() };
     open.save();
     return thread.id;
@@ -121,15 +124,16 @@ export function setupSupport(ctx) {
       const channel = await client.channels.resolve(p.channelId);
       const thread = await channel.threads.create({ name: `🎫 ${safeName(user.username)}`, type: ChannelType.PrivateThread, invitable: false, autoArchiveDuration: 10080 });
       await thread.members.add(user.id);
-      await client.channels.send(thread.id, {
+      const intro = await client.channels.send(thread.id, {
         content: `<@${user.id}> ${staffPing(guild) ?? ''}`.trim(),
         embeds: [ctx.card({
           kind: 'info', title: '🎫 Ticket opened', author: user,
           summary: `Hi <@${user.id}>! Tell us what's going on, and a staff member will be with you soon.`,
-          details: ['🔒 Only you and staff can see this thread.', `✅ Staff can close it with \`${config.prefix}close\`.`],
+          details: ['🔒 Only you and staff can see this thread.', `✅ Staff can close it with \`${config.prefix}close\` or by reacting ${CLOSE}.`],
           footer: `User ID ${user.id}`,
         })],
       });
+      await intro?.react?.(CLOSE).catch(() => {});
       open.data.threads[key('ticket', user.id)] = { userId: user.id, threadId: thread.id, guildId: guild.id, kind: 'ticket', openedAt: Date.now() };
       open.save();
       await ctx.log(guild, config.channels.modLog, ctx.card({
@@ -141,32 +145,77 @@ export function setupSupport(ctx) {
     }
   });
 
-  // ---------- closing (both kinds) ----------
+  // ---------- closing (both kinds): !close or a 🔒 reaction, with a transcript to #modmail ----------
+
+  async function sendTranscript(guild, thread, entry, moderator, reason) {
+    const dest = ctx.findChannel(guild, config.modmail?.channel ?? 'modmail');
+    if (!dest || !thread?.messages?.fetch) return false;
+    const user = await client.users.resolve(entry.userId).catch(() => null);
+    const label = entry.kind === 'modmail' ? 'Modmail' : 'Ticket';
+    const messages = await fetchHistory(thread);
+    const text = formatTranscript(messages, {
+      title: `${label} transcript: ${thread.name ?? thread.id}`,
+      opener: user ? `${user.username} (${entry.userId})` : entry.userId,
+      closer: `${moderator.user?.username ?? moderator.id} (${moderator.id})`, reason,
+    });
+    await client.channels.send(dest.id, {
+      embeds: [ctx.card({
+        kind: 'info', title: `📜 ${label} transcript`, author: user ?? undefined,
+        summary: `${label} with <@${entry.userId}> closed by <@${moderator.id}>.`,
+        details: [`📝 **Reason:** ${reason}`, `💬 **Messages:** ${messages.length}`, `🧵 Thread: <#${thread.id}>`],
+        footer: `User ID ${entry.userId}`,
+      }).setTimestamp(new Date())],
+      files: [{ name: `transcript-${entry.kind}-${entry.userId}-${Date.now()}.txt`, data: Buffer.from(text, 'utf8') }],
+    });
+    return true;
+  }
+
+  async function closeThread(guild, threadId, moderator, reason) {
+    const found = byThread(threadId);
+    if (!found) return false;
+    const [entryKey, entry] = found;
+    delete open.data.threads[entryKey];
+    open.save();
+    const thread = await client.channels.resolve(threadId).catch(() => null);
+    const sent = await sendTranscript(guild, thread, entry, moderator, reason).catch((err) => {
+      console.warn(`[transcript] ${err.message}`);
+      return false;
+    });
+    const user = await client.users.resolve(entry.userId).catch(() => null);
+    if (entry.kind === 'modmail') {
+      await user?.send(`✅ Your conversation with the **Test Server** staff team was closed. (${reason})
+Send another message any time to start a new one.`).catch(() => {});
+    }
+    await client.channels.send(threadId, `✅ Closed by <@${moderator.id}>: ${reason}${sent ? '' : ' (⚠️ transcript could not be saved)'}`).catch(() => {});
+    await thread?.setLocked?.(true).catch(() => {});
+    await thread?.setArchived?.(true).catch(() => {});
+    await ctx.log(guild, config.channels.modLog, ctx.card({
+      kind: 'create', title: `${entry.kind === 'modmail' ? '📬 Modmail' : '🎫 Ticket'} closed`, author: moderator.user,
+      summary: `<@${moderator.id}> closed the ${entry.kind} with <@${entry.userId}>.`,
+      details: [`📝 **Reason:** ${reason}`, `🧵 Thread: <#${threadId}>`, sent ? `📜 Transcript in #${config.modmail?.channel ?? 'modmail'}` : '⚠️ No transcript saved'],
+    }));
+    return true;
+  }
+  ctx.closeSupportThread = closeThread;
 
   ctx.command({
-    name: 'close', category: 'Moderation', perm: P.ModerateMembers, usage: 'close [reason]', description: 'close this modmail or ticket thread',
+    name: 'close', category: 'Moderation', perm: P.ModerateMembers, usage: 'close [reason]', description: 'close this modmail or ticket thread (saves a transcript)',
     run: async ({ message, guild, moderator, args }) => {
-      const found = byThread(message.channelId);
-      if (!found) return message.reply('This command only works inside a modmail or ticket thread.');
-      const [entryKey, entry] = found;
-      const { userId } = entry;
-      const reason = args.join(' ') || 'Resolved';
-      delete open.data.threads[entryKey];
-      open.save();
-      const user = await client.users.resolve(userId).catch(() => null);
-      if (entry.kind === 'modmail') {
-        await user?.send(`✅ Your conversation with the **Test Server** staff team was closed. (${reason})\nSend another message any time to start a new one.`).catch(() => {});
-      }
-      await message.reply(`✅ Closed by <@${moderator.id}>: ${reason}`);
-      const thread = await client.channels.resolve(message.channelId).catch(() => null);
-      await thread?.setLocked?.(true).catch(() => {});
-      await thread?.setArchived?.(true).catch(() => {});
-      await ctx.log(guild, config.channels.modLog, ctx.card({
-        kind: 'create', title: `${entry.kind === 'modmail' ? '📬 Modmail' : '🎫 Ticket'} closed`, author: moderator.user,
-        summary: `<@${moderator.id}> closed the ${entry.kind} with <@${userId}>.`,
-        details: [`📝 **Reason:** ${reason}`, `🧵 Thread: <#${message.channelId}>`],
-      }));
+      if (!byThread(message.channelId)) return message.reply('This command only works inside a modmail or ticket thread.');
+      await closeThread(guild, message.channelId, moderator, args.join(' ') || 'Resolved');
     },
   });
-}
 
+  client.on(Events.MessageReactionAdd, async (p) => {
+    if (p.emoji?.name !== CLOSE || p.userId === client.user.id || !byThread(p.channelId)) return;
+    const guild = client.guilds.get(p.reaction?.guildId) ?? home();
+    if (!guild) return;
+    const moderator = await guild.members.resolve(p.userId).catch(() => null);
+    if (!moderator?.permissions.has(P.ModerateMembers)) {
+      const msg = await client.channels.fetchMessage(p.channelId, p.messageId).catch(() => null);
+      await msg?.removeReaction?.(CLOSE, p.userId).catch(() => {});
+      return;
+    }
+    await closeThread(guild, p.channelId, moderator, 'Closed with 🔒').catch((err) => console.warn(`[close] ${err.message}`));
+  });
+}

@@ -96,10 +96,20 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
       const channel = ctx.findChannel(guild, channelName);
       if (!channel) return console.warn(`[log] #${channelName} not found in ${guild.name}`);
       try {
-        await client.channels.send(channel.id, { content, embeds: [embed.setTimestamp(new Date())] });
+        return await client.channels.send(channel.id, { content, embeds: [embed.setTimestamp(new Date())] });
       } catch (err) {
         console.warn(`[log] could not post in #${channelName}: ${err.message}`);
+        return null;
       }
+    },
+
+    /** Deletes one of the bot's own messages after `seconds` (0 or less keeps it). */
+    autoDelete(msg, seconds) {
+      if (!msg?.delete || !(seconds > 0)) return;
+      setTimeout(() => {
+        ctx.markBotDeleted(msg.id);
+        msg.delete().catch(() => {});
+      }, seconds * 1e3).unref?.();
     },
 
     /** User ID from an @mention or a raw ID. */

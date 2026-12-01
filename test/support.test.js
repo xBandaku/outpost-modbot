@@ -27,7 +27,13 @@ function fakeWorld() {
     on: (e, fn) => handlers.set(e, [...(handlers.get(e) ?? []), fn]),
     user: { id: 'bot', username: 'Outpost_Guard' },
     guilds: new Map([['g', guild]]),
-    channels: { send: async (id, payload) => { sent.push({ id, payload }); return { id: `m${sent.length}` }; }, resolve: async () => ({ setLocked: async () => {}, setArchived: async () => {} }) },
+    channels: { send: async (id, payload) => { sent.push({ id, payload }); return { id: `m${sent.length}` }; }, resolve: async () => ({
+      id: 'thread1', name: '📬 newbie', setLocked: async () => {}, setArchived: async () => {},
+      messages: { fetch: async () => new Map([
+        ['2', { id: '2', author: { username: 'Mod' }, content: 'Thanks, we are looking into it.', embeds: [] }],
+        ['1', { id: '1', author: { username: 'Outpost_Guard', bot: true }, content: '', embeds: [{ title: '💬 Member', description: 'help please' }] }],
+      ]) },
+    }) },
     users: { resolve: async () => member },
   };
   return { sent, dms, handlers, member, guild, client };
@@ -63,7 +69,13 @@ test('modmail: a DM opens a staff thread, staff replies are relayed, // notes st
   const out = [];
   await ctx.commands.get('close').run({ message: { channelId: 'thread1', reply: async (t) => out.push(t) }, guild: w.guild, moderator: { id: 'mod', user: { username: 'Mod' } }, args: ['sorted'] });
   assert.match(w.dms.at(-1), /was closed\. \(sorted\)/);
-  assert.match(out[0], /Closed by <@mod>: sorted/);
+  const closeNote = w.sent.find((s) => s.id === 'thread1' && typeof s.payload === 'string');
+  assert.match(closeNote.payload, /Closed by <@mod>: sorted/);
+  const transcript = w.sent.find((s) => s.payload?.files?.length);
+  assert.equal(transcript.id, 'mm', 'transcript goes to #modmail');
+  const text = transcript.payload.files[0].data.toString('utf8');
+  assert.ok(text.indexOf('help please') < text.indexOf('looking into it'), 'oldest message first');
+  assert.match(text, /Closed by: Mod \(mod\) \(sorted\)/);
   await ctx.onDirectMessage({ author: w.member, content: 'one more thing', attachments: new Map(), react: async () => {}, reply: async (t) => replies.push(t) });
   assert.equal(replies.length, 2, 'after closing, a new DM starts a fresh thread');
 });
