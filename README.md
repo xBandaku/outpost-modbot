@@ -52,6 +52,7 @@ commands the person asking can use.
 |---|---|---|
 | `!help`, `!serverinfo`, `!userinfo [@user]` | everyone | info |
 | `!warn`, `!warnings`, `!clearwarns`, `!timeout`, `!untimeout`, `!history`, `!case` | Time out members (Admin, Moderator) | warnings, timeouts, case records |
+| `!note @user text`, `!reason 12 new reason` | Time out members (Admin, Moderator) | staff-only note on a record (no punishment, not sent to them); fix a case's reason. Editing someone else's case needs Manage server; old reasons are kept and shown in `!case` |
 | `!mute @user [10m]`, `!unmute` | Manage roles (Admin) | Muted role, optional duration |
 | `!kick` | Kick members (Admin, Moderator) | kick |
 | `!accept [note]`, `!deny [reason]` | Ban members (Admin) | decide a ban appeal (inside its thread) |

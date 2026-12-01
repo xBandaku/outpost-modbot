@@ -24,7 +24,7 @@ export function setupModeration(ctx) {
   const CASE_STYLE = {
     warn: ['update', 'warned'], timeout: ['mod', 'timed out'], untimeout: ['create', 'had their timeout ended'],
     mute: ['mod', 'muted'], unmute: ['create', 'unmuted'], kick: ['delete', 'kicked'],
-    ban: ['danger', 'banned'], unban: ['create', 'unbanned'],
+    ban: ['danger', 'banned'], unban: ['create', 'unbanned'], note: ['info', 'given a staff note'],
   };
 
   /** Records a case and posts it to #logs as a tidy card. */
@@ -132,7 +132,42 @@ export function setupModeration(ctx) {
       await message.reply({ embeds: [ctx.embed(c.type in { kick: 1, ban: 1 } ? c.type : 'info', `${CASE_ICONS[c.type] ?? ''} Case #${c.id}: ${c.type}`, [
         ['Member', `<@${c.userId}>`], ['Moderator', `<@${c.moderatorId}>`], c.duration && ['Duration', c.duration],
         ['Date', c.at.slice(0, 16).replace('T', ' ') + ' UTC'], ['Reason', c.reason],
+        c.edits?.length && ['Edited', c.edits.map((e) => `<@${e.by}> on ${e.at.slice(0, 10)} (was: ${e.old.slice(0, 150)})`).join('\n')],
       ])] });
+    },
+  });
+
+  ctx.command({
+    name: 'note', category: MOD, perm: P.ModerateMembers, usage: 'note @user text', description: 'add a staff-only note to a member\'s record (no punishment)',
+    run: async ({ message, guild, moderator, args }) => {
+      const id = ctx.targetId(message, args[0]);
+      const text = args.slice(1).join(' ').trim();
+      if (!id || !text) return message.reply(`Usage: \`${config.prefix}note @user text\` (a user ID works for people who left)`);
+      const c = await recordCase(guild, { userId: id, type: 'note', moderator, reason: text, title: 'Staff note added' });
+      await message.reply(`📌 Note added to <@${id}>'s record (case #${c.id}). They were not told.`);
+    },
+  });
+
+  ctx.command({
+    name: 'reason', category: MOD, perm: P.ModerateMembers, usage: 'reason 12 new reason', description: 'change the reason on a case',
+    run: async ({ message, guild, moderator, args }) => {
+      const id = Number(String(args[0] ?? '').replace('#', ''));
+      const text = args.slice(1).join(' ').trim();
+      if (!id || !text) return message.reply(`Usage: \`${config.prefix}reason 12 new reason\``);
+      const existing = cases.get(guild.id, id);
+      if (!existing) return message.reply('No case with that number.');
+      // Mods can fix their own cases; changing someone else's needs Manage server.
+      if (existing.moderatorId !== moderator.id && !moderator.permissions.has(P.ManageGuild)) {
+        return message.reply(`Case #${id} was made by <@${existing.moderatorId}>. Only they (or someone with Manage server) can change it.`);
+      }
+      const { old } = cases.editReason(guild.id, id, text, moderator.id);
+      await ctx.log(guild, config.channels.modLog, ctx.card({
+        kind: 'update', title: `✏️ Case #${id} reason changed`, author: moderator.user,
+        summary: `<@${moderator.id}> edited case #${id} (${existing.type} on <@${existing.userId}>).`,
+        details: [`**Before**\n${old.slice(0, 800)}`, `**After**\n${text.slice(0, 800)}`],
+        footer: `Case #${id} · User ID ${existing.userId}`,
+      }));
+      await message.reply(`✏️ Updated the reason on case #${id}.`);
     },
   });
 
