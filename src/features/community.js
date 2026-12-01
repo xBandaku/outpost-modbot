@@ -58,7 +58,7 @@ export function setupCommunity(ctx, { now: clock = () => Date.now() } = {}) {
   const bday = () => ({ ...BIRTHDAY_DEFAULTS, ...(config.birthdays ?? {}) });
   const counting = () => ({ ...COUNTING_DEFAULTS, ...(config.counting ?? {}) });
   const store = new JsonFile(join(ctx.dataDir, 'community.json'), { birthdays: {}, announced: {}, roles: [], counting: {}, stars: {} });
-  for (const k of ['birthdays', 'announced', 'counting', 'stars']) store.data[k] ??= {};
+  for (const k of ['birthdays', 'announced', 'counting', 'stars', 'sticky']) store.data[k] ??= {};
   store.data.roles ??= [];
 
   // ---------- birthdays ----------
@@ -227,6 +227,54 @@ export function setupCommunity(ctx, { now: clock = () => Date.now() } = {}) {
         summary: top.map(([id, t], i) => `${medals[i] ?? `\`#${i + 1}\``} <@${id}> · **${t.stars}** star${t.stars === 1 ? '' : 's'} on ${t.posts} post${t.posts === 1 ? '' : 's'}`).join('\n'),
         footer: all ? `${config.prefix}stars for this month` : `${config.prefix}stars all for all time`,
       })] });
+    },
+  });
+
+  // ---------- sticky messages ----------
+  // A channel's sticky note is re-posted at the bottom after people talk, once things go quiet for a few
+  // seconds (so a busy chat doesn't make the bot post after every single message).
+  const stickyOf = (g) => (store.data.sticky[g] ??= {});
+  const stickyTimers = new Map(); // channelId -> pending re-post
+  async function repostSticky(guildId, channelId) {
+    const s = stickyOf(guildId)[channelId];
+    if (!s) return null;
+    if (s.messageId) await client.channels.fetchMessage?.(channelId, s.messageId).then((m) => m?.delete?.()).catch(() => {});
+    const sent = await client.channels.send(channelId, { embeds: [ctx.card({ kind: 'info', title: '📌 Pinned note', summary: s.text, footer: 'Stays at the bottom of this channel' })] }).catch(() => null);
+    if (sent) { s.messageId = sent.id; store.save(); }
+    return sent;
+  }
+  ctx.repostSticky = repostSticky;
+  ctx.onStickyMessage = (message, delayMs = 8000) => {
+    if (!message.guildId || message.author?.bot) return false;
+    const s = store.data.sticky[message.guildId]?.[message.channelId];
+    if (!s) return false;
+    clearTimeout(stickyTimers.get(message.channelId));
+    const t = setTimeout(() => { stickyTimers.delete(message.channelId); repostSticky(message.guildId, message.channelId).catch(() => {}); }, delayMs);
+    t.unref?.();
+    stickyTimers.set(message.channelId, t);
+    return true;
+  };
+  client.on?.(Events.MessageCreate, (message) => { ctx.onStickyMessage(message); });
+
+  ctx.command({
+    name: 'sticky', category: 'Moderation', perm: P.ManageMessages, usage: 'sticky <text> | remove',
+    description: 'keep a note at the bottom of this channel',
+    run: async ({ message, guild, args }) => {
+      const mine = stickyOf(guild.id);
+      const current = mine[message.channelId];
+      if (!args.length) return message.reply(current ? `📌 This channel's sticky note:\n> ${current.text.slice(0, 300)}\n\`${config.prefix}sticky remove\` takes it away.` : `\`${config.prefix}sticky <text>\` keeps a note at the bottom of this channel.`);
+      if (/^(remove|off|delete|clear)$/i.test(args[0])) {
+        if (!current) return message.reply('This channel has no sticky note.');
+        if (current.messageId) await client.channels.fetchMessage?.(message.channelId, current.messageId).then((m) => m?.delete?.()).catch(() => {});
+        delete mine[message.channelId];
+        store.save();
+        return message.reply('🗑️ Sticky note removed.');
+      }
+      const text = message.content.slice(message.content.toLowerCase().indexOf('sticky') + 6).trim().slice(0, 1500);
+      if (current?.messageId) await client.channels.fetchMessage?.(message.channelId, current.messageId).then((m) => m?.delete?.()).catch(() => {});
+      mine[message.channelId] = { text, messageId: null, by: message.author.id };
+      store.save();
+      await repostSticky(guild.id, message.channelId);
     },
   });
 

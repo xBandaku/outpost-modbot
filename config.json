@@ -76,7 +76,15 @@
       "honeypot",
       "giveaway",
       "welcomepreview",
-      "close"
+      "close",
+      "botstatus",
+      "birthdays",
+      "stars",
+      "levelreward",
+      "statchannels",
+      "tempvoice",
+      "counting",
+      "sticky"
     ]
   },
   "verification": {

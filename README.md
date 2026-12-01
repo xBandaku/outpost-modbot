@@ -297,7 +297,15 @@ More settings added in 1.1:
 | `!counting` | everyone | Where the count is in #counting, and the record. In #counting every message must be the next number and nobody counts twice in a row; wrong ones are deleted (the bot needs Manage Messages there). Create a #counting channel to start |
 | `!stars [all]` | everyone | Whose posts got the most starboard stars this month (or all time) |
 | `!levelreward 10 Regular` / `remove 10` | Manage Server | Which role each level unlocks, per server. No argument lists them |
-| `!botstatus` | bot owners | Uptime, memory, version, last backup, last crash, API numbers, and features that are on but not set up |
+| `!botstatus` | bot owners | Uptime, memory, version, last backup, last crash, data size per server, API numbers, and features that are on but not set up |
+| `!room name Chill zone` / `!room limit 4` | room owner | Rename your temporary voice room, or cap how many can join (0 = no cap) |
+| `!tempvoice setup` | Manage Server | Creates **➕ Create a room**: joining it makes you your own voice room (deleted once empty). Needs Manage Channels + Move Members |
+| `!statchannels setup` / `remove` | Manage Server | A **📊 Server Stats** category whose locked voice channels show member and online counts (every 10 min) |
+| `!sticky <text>` / `!sticky remove` | Manage Messages | Keeps a note at the bottom of this channel; it's re-posted a few seconds after people stop talking |
+| `!exportdata` | server owner | DMs the server owner every data file the bot keeps for that server |
+| `!backup verify` | bot owners | Restore test of the newest backup in a temporary folder (also runs after every nightly backup) |
+
+`!report` now also attaches the reported person's last few messages in that channel, so staff don't have to scroll.
 
 * **Warnings expire** after `warnings.expireDays` (30 by default): `!set warnexpiry 90` per server, `0` = never.
 * **Rejoins:** the "Member joined" card shows someone's past cases (counts, the last one, and `!history`).
@@ -308,6 +316,17 @@ More settings added in 1.1:
 * **Setup gaps:** at startup the bot posts one card to #automod-log listing features that are switched on but
   can't work (no API key, missing channel or role). It only posts again when that list changes.
 * **Crashes:** after a crash the bot posts what killed it to #automod-log and DMs the bot owners.
+
+## Per-server data (1.3.0)
+
+Each server's data lives in its own folder, `data/servers/<serverId>/` (cases, warnings, levels, settings,
+appeals, polls, birthdays...). Data that belongs to no server (counters, the next case number) stays in `data/`.
+
+* **First start on 1.3.0:** each old single file is copied to `data/pre-split/` untouched, then split.
+* **Bot removed from a server:** its folder moves to `data/servers/_left/<serverId>/` and is restored if the bot is
+  added back within 30 days. After that it's deleted.
+* Backups include every server folder, and the restore test reads them back the way the bot does at startup.
+* The storage rules are one list in `src/partitions.js`; features still use one `store.data` object.
 
 ## Checks and auto-update
 

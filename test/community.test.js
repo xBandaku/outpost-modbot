@@ -116,3 +116,33 @@ test('setupGaps lists switched-on features that are missing a key, channel or ro
   assert.match(text, /level 5: there's no role called \*\*Ghost\*\*/);
   assert.equal(w.settings.run('g1', () => setupGaps(w.ctx, w.guild, { ANTHROPIC_API_KEY: 'k', DASHBOARD_CLIENT_SECRET: 's' })).some((g) => /AI moderation|DASHBOARD/.test(g)), false);
 });
+
+test('sticky: set posts the note; chat re-posts it once things go quiet, deleting the old copy', async () => {
+  const w = world();
+  const deletedNotes = [];
+  w.ctx.client.channels.fetchMessage = async (_c, id) => ({ id, delete: async () => deletedNotes.push(id) });
+  const msg = { author: { id: 'mod' }, channelId: 'c-gen', content: '!sticky Read the rules first', reply: async (t) => w.replies.push(t) };
+  await w.settings.run('g1', () => w.ctx.commands.get('sticky').run({ message: msg, guild: w.guild, args: ['Read', 'the', 'rules', 'first'] }));
+  assert.match(JSON.stringify(w.sent.at(-1)[1]), /Read the rules first/);
+  const first = `m${w.sent.length}`;
+  assert.equal(w.ctx.onStickyMessage({ guildId: 'g1', channelId: 'c-gen', author: { id: 'x' } }, 5), true);
+  assert.equal(w.ctx.onStickyMessage({ guildId: 'g1', channelId: 'c-gen', author: { id: 'y' } }, 5), true, 'a second message just pushes the timer back');
+  await new Promise((r) => setTimeout(r, 30));
+  assert.deepEqual(deletedNotes, [first], 'old copy removed once');
+  assert.equal(w.sent.filter((s) => /Read the rules/.test(JSON.stringify(s[1]))).length, 2, 'posted once more, not twice');
+  assert.equal(w.ctx.onStickyMessage({ guildId: 'g1', channelId: 'other', author: { id: 'x' } }), false);
+});
+
+test('report evidence: the reported person\'s recent messages in that channel, newest last', async () => {
+  const { setupReport } = await import('../src/features/report.js');
+  const w = world();
+  setupReport(w.ctx);
+  const msgs = [['10', 'u9', 'hi'], ['11', 'u2', 'not them'], ['12', 'u9', 'buy cheap  stuff\nnow'], ['13', 'u9', 'reported one']]
+    .map(([id, author, content]) => ({ id, author: { id: author }, content, createdAt: new Date(2026, 0, 1, 12) }));
+  w.guild.channels.get('c-gen').messages = { fetch: async () => new Map(msgs.map((m) => [m.id, m])) };
+  const lines = await w.ctx.reportEvidence(w.guild, 'c-gen', 'u9', '13');
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /<t:\d+:t> hi$/);
+  assert.match(lines[1], /buy cheap stuff now$/);
+  assert.deepEqual(await w.ctx.reportEvidence({ channels: { get: () => ({ messages: { fetch: async () => { throw new Error('no access'); } } }) } }, 'c', 'u9'), [], 'no access: no evidence, no crash');
+});
