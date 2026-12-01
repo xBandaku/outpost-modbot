@@ -24,6 +24,7 @@ test('CaseStore.editReason keeps the old reason and survives a reload', () => {
 function world() {
   const config = JSON.parse(readFileSync(new URL('../config.json', import.meta.url), 'utf8'));
   config.ai = { enabled: false };
+  config.automod.linkScan = { enabled: false }; // no network in tests
   const logs = [];
   const logChannel = { id: 'logs', name: config.channels.modLog };
   const guild = { id: 'g', name: 'Test Server', channels: { find: (fn) => [logChannel].find(fn), get: () => null }, members: { get: () => null } };

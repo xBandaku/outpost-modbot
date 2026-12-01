@@ -7,6 +7,7 @@ import { CaseStore, CASE_ICONS, formatHistory } from '../cases.js';
 import { JsonFile } from '../jsonfile.js';
 import { AiModerator, shouldCheck, meetsSeverity } from '../ai.js';
 import { quote } from '../logstyle.js';
+import { LinkScanner, keepListFresh } from '../links.js';
 
 const MAX_TIMEOUT_MS = 28 * 86400e3;
 const AI_ICONS = { harassment: '🗯️', hate: '🚫', threat: '⚠️', sexual: '🔞', self_harm: '💙', scam: '🎣', other: '❓' };
@@ -306,12 +307,20 @@ export function setupModeration(ctx) {
 
   // ---------- automod ----------
 
+  const ls = config.automod.linkScan ?? {};
+  const linkScanner = ls.enabled === false ? null : new LinkScanner({ blocked: ls.blockedDomains, allowed: ls.allowedDomains });
+  if (linkScanner) {
+    keepListFresh(linkScanner, { url: ls.listUrl, cachePath: join(ctx.dataDir, 'scam-domains.json') })
+      .then(() => console.log(`Link scanning on (${linkScanner.size} known scam domains).`));
+  }
+  ctx.linkScanner = linkScanner;
+
   async function runAutomod(message, guild, author, { edited = false } = {}) {
     if (!config.automod.enabled || ctx.isExempt(author)) return false;
     const chName = guild.channels.get(message.channelId)?.name;
     if (chName && (config.automod.ignoreChannels ?? []).includes(chName)) return false;
     // Edits skip the spam counter: editing isn't sending a new message.
-    const hit = checkMessage(message, config.automod, edited ? null : tracker);
+    const hit = checkMessage(message, config.automod, edited ? null : tracker, linkScanner);
     if (!hit) return false;
     ctx.stat?.('automod');
     ctx.stat?.(`automod:${hit.rule}`);

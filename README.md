@@ -2,8 +2,12 @@
 
 A moderation and community bot for Outpost (Fluxer).
 
-1. **Automod** removes spam, mass mentions, invite links to other servers, banned words and
-   all-caps, in new *and edited* messages. Spam and mass mentions also get a 10 minute timeout.
+1. **Automod** removes spam, mass mentions, **scam links**, invite links to other servers, banned words and
+   all-caps, in new *and edited* messages. Spam, mass mentions and scam links also get a 10 minute timeout.
+   **Link scanning** checks every link against a community list of ~22,000 known phishing domains
+   (downloaded every 12h, cached in `data/scam-domains.json`) and also catches brand-new scams offline:
+   misspelled lookalikes (`dlscord.com`, `steamcommunlty.com`), real brand names next to bait words
+   (`discord-nitro-gift.com`), disguised punycode domains and links to raw IP addresses.
    Optional **AI review** (Claude Haiku 5.5) flags harmful messages for a human. All go to `#automod-log`.
 2. **Staff commands** with numbered cases (see the table below). Every action is a case in `#logs`.
 3. **Joins and leaves**: auto **Member** role, welcome/goodbye in `#hangout` (no goodbye for kicks
@@ -154,6 +158,9 @@ server as Outpost instead.
 | `automod.blockInvites` | `true` | Delete invite links to other servers |
 | `automod.allowedInviteHosts` | Outpost | Invite links that are always allowed |
 | `automod.capsPercent` / `capsMinLength` | 80% / 15 letters | All-caps filter |
+| `automod.linkScan.enabled` / `timeout` | `true` / `true` | Scam link scanning, and whether the sender is also timed out |
+| `automod.linkScan.blockedDomains` / `allowedDomains` | your lists | Extra domains to always block / never flag (if a real site gets caught, add it here) |
+| `automod.linkScan.listUrl` | community list | Where the known-scam list is downloaded from (`null` = offline checks only) |
 | `automod.bannedWords` | empty | Words or phrases to delete (whole words only) |
 | `warnings.timeoutAt` / `kickAt` | 3 / 5 | Automatic penalties for repeat warnings |
 | `warnings.expireDays` | 30 | Days before a warning stops counting toward penalties (`0` = never) |

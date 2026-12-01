@@ -105,7 +105,7 @@ export function findBannedWord(content, words) {
  * Returns { rule, detail, timeout } for the first rule broken, or null.
  * `timeout` is true for rules that should also time the sender out (spam).
  */
-export function checkMessage(message, settings, tracker) {
+export function checkMessage(message, settings, tracker, linkScanner = null) {
   const content = message.content ?? '';
 
   const spam = tracker?.record(message.author.id, content);
@@ -120,6 +120,9 @@ export function checkMessage(message, settings, tracker) {
   if (mentions > settings.maxMentions) {
     return { rule: 'Mass mention', detail: `${mentions} mentions (limit ${settings.maxMentions})`, timeout: true };
   }
+
+  const scam = linkScanner?.scan(content);
+  if (scam) return { rule: 'Scam link', detail: `${scam.host}: ${scam.why}`, timeout: settings.linkScan?.timeout !== false };
 
   if (settings.blockInvites) {
     const invite = findInvite(content, settings.allowedInviteHosts);

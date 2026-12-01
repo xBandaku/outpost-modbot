@@ -86,6 +86,13 @@
     "capsPercent": 80,
     "capsMinLength": 15,
     "bannedWords": ["free nitro", "nitro giveaway", "steam gift", "free robux", "claim your prize", "crypto giveaway", "double your crypto", "airdrop claim", "onlyfans leak", "discord.gift"],
+    "linkScan": {
+      "enabled": true,
+      "timeout": true,
+      "listUrl": "https://raw.githubusercontent.com/nikolaischunk/discord-phishing-links/main/domain-list.json",
+      "blockedDomains": [],
+      "allowedDomains": ["discords.com", "discordbotlist.com", "top.gg", "disboard.org"]
+    },
     "deleteOnViolation": true,
     "ignoreChannels": []
   },
