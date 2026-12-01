@@ -33,7 +33,8 @@ export function setupSchedule(ctx) {
 
   async function fire(item) {
     if (Date.now() < item.nextAt) return arm(item); // long waits are split into chunks
-    await client.channels.send(item.channelId, item.text);
+    // A failed post (deleted channel, lost permission) must not stop the schedule: log it and carry on.
+    await client.channels.send(item.channelId, item.text).catch((e) => console.warn(`[schedule] #${item.id} couldn't post: ${e.message}`));
     if (item.repeat) {
       // Skip any runs missed while the bot was off instead of posting them all at once.
       while (item.nextAt <= Date.now()) item.nextAt += item.ms;

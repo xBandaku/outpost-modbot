@@ -8,9 +8,12 @@ const safeName = (s) => s.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, THREAD_NAME
 
 export function setupSupport(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
-  // userId -> { threadId, guildId, kind: 'modmail'|'ticket', openedAt }
+  // "kind:userId" -> { userId, threadId, guildId, kind: 'modmail'|'ticket', openedAt }
+  // Keyed by kind too, so a member can have a modmail and a ticket open at once without one replacing the other.
   const open = new JsonFile(join(ctx.dataDir, 'support.json'), { threads: {}, panels: [] });
+  const key = (kind, userId) => `${kind}:${userId}`;
   const byThread = (threadId) => Object.entries(open.data.threads).find(([, t]) => t.threadId === threadId);
+  const opening = new Map(); // userId -> Promise<threadId>, so two quick DMs don't open two threads
   const staffPing = (guild) => {
     const role = ctx.findRole(guild, config.modmail?.pingRole ?? 'Moderator');
     return role ? `<@&${role.id}>` : undefined;
@@ -34,7 +37,7 @@ export function setupSupport(ctx) {
         footer: `User ID ${user.id}`,
       })],
     });
-    open.data.threads[user.id] = { threadId: thread.id, guildId: guild.id, kind: 'modmail', openedAt: Date.now() };
+    open.data.threads[key('modmail', user.id)] = { userId: user.id, threadId: thread.id, guildId: guild.id, kind: 'modmail', openedAt: Date.now() };
     open.save();
     return thread.id;
   }
@@ -42,9 +45,11 @@ export function setupSupport(ctx) {
   ctx.onDirectMessage = async (message) => {
     if (!config.modmail?.enabled || message.author.bot) return;
     try {
-      let entry = open.data.threads[message.author.id];
-      const isNew = !entry || entry.kind !== 'modmail';
-      const threadId = isNew ? await openModmail(message.author) : entry.threadId;
+      const uid = message.author.id;
+      const entry = open.data.threads[key('modmail', uid)];
+      const isNew = !entry && !opening.has(uid);
+      if (isNew) opening.set(uid, openModmail(message.author).finally(() => opening.delete(uid)));
+      const threadId = entry?.threadId ?? (await opening.get(uid));
       const files = [...(message.attachments?.values?.() ?? [])].map((a) => a.url).join('\n');
       await client.channels.send(threadId, { embeds: [ctx.card({
         kind: 'message', title: '💬 Member', author: message.author,
@@ -66,7 +71,7 @@ export function setupSupport(ctx) {
     const found = byThread(message.channelId);
     if (!found || found[1].kind !== 'modmail') return;
     if (message.content.startsWith('//')) return; // internal staff note
-    const [userId] = found;
+    const { userId } = found[1];
     try {
       const user = await client.users.resolve(userId);
       await user.send(`**Test Server staff:** ${message.content}`.slice(0, 3900));
@@ -107,8 +112,8 @@ export function setupSupport(ctx) {
     await panel?.removeReaction?.(TICKET, p.userId).catch(() => {});
     if (!user || user.bot) return;
 
-    const existing = open.data.threads[user.id];
-    if (existing?.kind === 'ticket') {
+    const existing = open.data.threads[key('ticket', user.id)];
+    if (existing) {
       await user.send(`You already have an open ticket: ${ctx.appUrl}/channels/${guild.id}/${existing.threadId}`).catch(() => {});
       return;
     }
@@ -125,7 +130,7 @@ export function setupSupport(ctx) {
           footer: `User ID ${user.id}`,
         })],
       });
-      open.data.threads[user.id] = { threadId: thread.id, guildId: guild.id, kind: 'ticket', openedAt: Date.now() };
+      open.data.threads[key('ticket', user.id)] = { userId: user.id, threadId: thread.id, guildId: guild.id, kind: 'ticket', openedAt: Date.now() };
       open.save();
       await ctx.log(guild, config.channels.modLog, ctx.card({
         kind: 'info', title: '🎫 Ticket opened', author: user, summary: `<@${user.id}> opened a ticket: <#${thread.id}>.`,
@@ -143,9 +148,10 @@ export function setupSupport(ctx) {
     run: async ({ message, guild, moderator, args }) => {
       const found = byThread(message.channelId);
       if (!found) return message.reply('This command only works inside a modmail or ticket thread.');
-      const [userId, entry] = found;
+      const [entryKey, entry] = found;
+      const { userId } = entry;
       const reason = args.join(' ') || 'Resolved';
-      delete open.data.threads[userId];
+      delete open.data.threads[entryKey];
       open.save();
       const user = await client.users.resolve(userId).catch(() => null);
       if (entry.kind === 'modmail') {

@@ -81,6 +81,7 @@ export function setupTools(ctx, { configPath }) {
       const secs = parseSlowmode(args[0]);
       if (secs === null) return message.reply(`Usage: \`${config.prefix}slowmode 10s\` (or 5m, 1h, off; max 6h)`);
       const channel = await targetChannel(message, args.slice(1));
+      if (!channel) return message.reply("I can't find that channel.");
       try {
         await channel.edit({ rateLimitPerUser: secs });
       } catch (err) {
