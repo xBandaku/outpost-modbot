@@ -45,12 +45,15 @@ const CHANNEL_TARGET = new Set([10, 11]);
 const ROLE_TARGET = new Set([30, 31]);
 const USER_TARGET = new Set([20, 22, 23, 24, 25, 26, 27, 28]);
 
+// The @everyone role shares the server's ID and its mention renders badly, so name it plainly.
+const roleMention = (id, guildId) => (id === guildId ? '@everyone' : `<@&${id}>`);
+
 function targetMention(entry) {
   const id = entry.targetId;
   if (!id) return 'something';
-  if (OVERWRITE_ACTIONS.has(entry.actionType)) return String(entry.options?.type ?? '0') === '1' ? `<@${id}>` : `<@&${id}>`;
+  if (OVERWRITE_ACTIONS.has(entry.actionType)) return String(entry.options?.type ?? '0') === '1' ? `<@${id}>` : roleMention(id, entry.guildId);
   if (CHANNEL_TARGET.has(entry.actionType)) return `<#${id}>`;
-  if (ROLE_TARGET.has(entry.actionType)) return `<@&${id}>`;
+  if (ROLE_TARGET.has(entry.actionType)) return roleMention(id, entry.guildId);
   if (USER_TARGET.has(entry.actionType)) return `<@${id}>`;
   return `\`${id}\``;
 }

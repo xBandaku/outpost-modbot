@@ -72,7 +72,6 @@ export function setupLogging(ctx) {
       await ctx.log(guild, channelName, ctx.card({
         kind: d.kind, title: d.title, author: await ctx.resolveUser(guild, d.actorId),
         summary: d.summary, details: d.details,
-        footer: [d.actorId && `By ${d.actorId}`, d.targetId && `Target ${d.targetId}`].filter(Boolean).join(' · ') || undefined,
       }));
     });
   }
