@@ -43,7 +43,11 @@
   "verification": {
     "enabled": true,
     "emoji": "✅",
-    "minAccountAgeDays": 0
+    "minAccountAgeDays": 0,
+    "welcomeDM": {
+      "enabled": true,
+      "message": "👋 Welcome to **{server}**, {user}! You're verified and can see the whole server now.\n\n• 🎭 Pick ping roles in {#get-roles}\n• 📜 Read {#rules} if you haven't yet\n• 💬 Say hi in {#hangout}\n• 🎫 Need staff? Open a private ticket in {#tickets}, or just reply to this DM.\n\nHave fun!"
+    }
   },
   "appeals": {
     "enabled": true,

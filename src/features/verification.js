@@ -31,6 +31,23 @@ export function setupVerification(ctx) {
     },
   });
 
+  /** "{#get-roles}" → a link that opens that channel (plain "#get-roles" if it doesn't exist). */
+  const fillWelcome = (text, guild, member) => text
+    .replaceAll('{server}', guild.name)
+    .replaceAll('{user}', member.user?.globalName || member.user?.username || 'there')
+    .replace(/\{#([\w-]+)\}/g, (_, name) => {
+      const ch = ctx.findChannel(guild, name);
+      return ch ? `[#${ch.name}](${ctx.appUrl}/channels/${guild.id}/${ch.id})` : `#${name}`;
+    });
+  ctx.fillWelcome = fillWelcome;
+
+  async function sendWelcomeDM(guild, member) {
+    const dm = v.welcomeDM ?? {};
+    if (dm.enabled === false || !dm.message) return;
+    // DMs can be closed; that must never undo or block verification.
+    await member.user?.send?.(fillWelcome(dm.message, guild, member).slice(0, 2000)).catch(() => {});
+  }
+
   client.on(Events.MessageReactionAdd, async (p) => {
     if (!v.enabled || p.userId === client.user.id || strip(p.emoji?.name) !== strip(EMOJI)) return;
     if (!store.data.panels.includes(p.messageId)) return;
@@ -62,6 +79,7 @@ export function setupVerification(ctx) {
 
       await member.roles.add(role.id);
       ctx.stat?.('verify');
+      await sendWelcomeDM(guild, member);
       await ctx.log(guild, config.channels.modLog, ctx.card({
         kind: 'create', title: '✅ Member verified', author: member.user,
         summary: `<@${member.id}> verified and got <@&${role.id}>.`,

@@ -43,7 +43,8 @@ A moderation and community bot for Outpost (Fluxer).
     remove roles **below** the Bot role; add trusted people to `antinuke.trustedUserIds` to skip them.
 14. **Verification gate** (off by default): with `verification.enabled`, new members don't get
     **Member** on join. They react ✅ on the `!verifypanel` panel to get it. Optional
-    `minAccountAgeDays` refuses very new accounts. To make it a real gate, hide your channels from
+    `minAccountAgeDays` refuses very new accounts. After verifying, members get a **welcome DM**
+    (`verification.welcomeDM.message`; `{server}`, `{user}`, and `{#channel}` for a clickable channel link). To make it a real gate, hide your channels from
     `@everyone` and allow them for **Member**, leaving only `#verify` (and `#rules`) visible.
 15. **Ban appeals**: `!ban` DMs the member the reason and how to appeal. When a banned person DMs the
     bot, a ⚖️ thread opens in `#modmail` (Moderators pinged) instead of a normal modmail. Staff chat with

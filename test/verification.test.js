@@ -67,3 +67,21 @@ test('verification: off, wrong emoji, or another message does nothing', async ()
   await on.react({ emoji: { name: '✅' }, userId: '1', messageId: 'other', channelId: 'verify', reaction: { guildId: 'g' } });
   assert.deepEqual([...off.added, ...on.added], []);
 });
+
+test('verification: a welcome DM is sent after verifying, with channel links filled in', async () => {
+  const w = world({ enabled: true, welcomeDM: { message: 'Welcome to **{server}**, {user}! See {#logs} and {#nope}.' } });
+  await postPanel(w);
+  await w.react({ emoji: { name: '✅' }, userId: idFrom(400 * 864e5), messageId: 'panel1', channelId: 'verify', reaction: { guildId: 'g' } });
+  assert.equal(w.dms.length, 1);
+  assert.match(w.dms[0], /Welcome to \*\*Test Server\*\*, x!/);
+  assert.match(w.dms[0], /\[#logs\]\(https:\/\/outpost\.unknowngamer\.dev\/channels\/g\/logs\)/);
+  assert.match(w.dms[0], / #nope\./, 'missing channels stay as plain text');
+});
+
+test('verification: with the welcome DM turned off, verifying still works and no DM is sent', async () => {
+  const off = world({ enabled: true, welcomeDM: { enabled: false, message: 'hi' } });
+  await postPanel(off);
+  await off.react({ emoji: { name: '✅' }, userId: idFrom(400 * 864e5), messageId: 'panel1', channelId: 'verify', reaction: { guildId: 'g' } });
+  assert.deepEqual(off.added, ['memberRole']);
+  assert.equal(off.dms.length, 0);
+});
