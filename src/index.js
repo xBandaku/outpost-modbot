@@ -17,6 +17,7 @@ import { setupLevels } from './features/levels.js';
 import { setupSchedule } from './features/schedule.js';
 import { setupProtection } from './features/protection.js';
 import { setupLogActions } from './features/logactions.js';
+import { setupVerification } from './features/verification.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
@@ -46,6 +47,7 @@ setupLevels(ctx);
 setupSchedule(ctx);
 setupProtection(ctx); // honeypot + anti-nuke
 setupLogActions(ctx); // reaction controls on log cards
+setupVerification(ctx); // ✅ gate before the Member role
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
 // ---------- !help, built from every registered command ----------

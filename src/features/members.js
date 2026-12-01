@@ -102,7 +102,7 @@ export function setupMembers(ctx) {
     const isNew = config.newAccountDays && ageDays < config.newAccountDays;
 
     const [roleResult, , inviteResult] = await Promise.allSettled([
-      config.autoRole ? giveMemberRole(member) : null,
+      config.autoRole && !config.verification?.enabled ? giveMemberRole(member) : null, // with verification on, the ✅ panel gives it
       config.welcome?.enabled ? sendWelcome(member) : null,
       findUsedInvite(guild),
     ]);

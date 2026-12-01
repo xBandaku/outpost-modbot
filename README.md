@@ -30,7 +30,11 @@ A moderation and community bot for Outpost (Fluxer).
 13. **Anti-nuke**: if one account deletes 3 channels or roles in 30s, or bans/kicks 5 people in 60s,
     the bot removes that account's dangerous roles and pings the Owner in `#automod-log`. It can only
     remove roles **below** the Bot role; add trusted people to `antinuke.trustedUserIds` to skip them.
-14. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
+14. **Verification gate** (off by default): with `verification.enabled`, new members don't get
+    **Member** on join. They react ✅ on the `!verifypanel` panel to get it. Optional
+    `minAccountAgeDays` refuses very new accounts. To make it a real gate, hide your channels from
+    `@everyone` and allow them for **Member**, leaving only `#verify` (and `#rules`) visible.
+15. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
 
 Chat logs (edits/deletes) go to `#message-log`; server changes go to `#logs`.
 
@@ -53,6 +57,7 @@ commands the person asking can use.
 | `!ticketpanel`, `!close` | Manage messages | ticket panel / close a ticket or modmail thread |
 | `!schedule in\|every 2h #channel text`, `!schedules`, `!unschedule 3` | Manage messages | scheduled posts |
 | `!lockdown [#channel]`, `!unlock`, `!slowmode 10s` | Manage channels | lock a channel, slowmode |
+| `!verifypanel` | Manage server | post the ✅ verification panel in the current channel |
 | `!welcomepreview`, `!reload` | Manage server | preview the welcome card, reload `config.json` |
 
 A moderator can't act on anyone whose highest role is the same as or above their own.
