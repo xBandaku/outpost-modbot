@@ -49,7 +49,12 @@ A moderation and community bot for Outpost (Fluxer).
     `#logs`: actions by type, most active mods, automod removals by rule, AI flags, reports, tickets, appeals,
     joins, leaves and verifications, each compared with the week before. `!modsummary [days]` shows one any
     time. Change the day/hour in `summary` (`weekday` 0 = Sunday). Counts start from this update.
-17. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
+17. **Nightly backups**: at 03:00 the bot copies `data/` (cases, warnings, notes, levels, tickets, appeals,
+    stats) to `OneDrive\Backups\outpost-modbot\<date>` and keeps the newest 14. If the PC was off, it catches
+    up when the bot starts. A failure posts an alert in `#logs`. `!backup` makes one right away. To restore:
+    `pm2 stop modbot`, copy a backup's files into `data/`, `pm2 start modbot`. Settings: `backup.dir`
+    (default OneDrive), `hour`, `keep`.
+18. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
 
 Chat logs (edits/deletes) go to `#message-log`; server changes go to `#logs`.
 
@@ -77,6 +82,7 @@ commands the person asking can use.
 | `!schedule in\|every 2h #channel text`, `!schedules`, `!unschedule 3` | Manage messages | scheduled posts |
 | `!lockdown [#channel]`, `!unlock`, `!slowmode 10s` | Manage channels | lock a channel, slowmode |
 | `!verifypanel` | Manage server | post the ✅ verification panel in the current channel |
+| `!backup` | Manage server | back up the bot's data now |
 | `!welcomepreview`, `!reload` | Manage server | preview the welcome card, reload `config.json` |
 
 A moderator can't act on anyone whose highest role is the same as or above their own.

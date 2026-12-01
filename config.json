@@ -57,6 +57,12 @@
     "weekday": 1,
     "hour": 9
   },
+  "backup": {
+    "enabled": true,
+    "dir": null,
+    "hour": 3,
+    "keep": 14
+  },
   "autoRole": true,
   "welcome": {
     "enabled": true,

@@ -1,0 +1,47 @@
+// Copies data/ into a dated folder somewhere else (OneDrive by default) and keeps the newest N copies.
+import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { basename, join, resolve } from 'node:path';
+
+const SKIP = new Set(['scam-domains.json']);
+
+const NAME_RE = /^\d{4}-\d{2}-\d{2}_\d{4}(-\d+)?$/; // only folders we made are ever deleted
+
+const stamp = (t) => {
+  const d = new Date(t);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
+};
+
+/** Where backups go: config value (with %OneDrive% expanded), else OneDrive, else <project>/backups. */
+export function backupDir(configured, { env = process.env, projectRoot } = {}) {
+  if (configured) return resolve(configured.replace(/%(\w+)%/g, (_, k) => env[k] ?? ''));
+  if (env.OneDrive) return join(env.OneDrive, 'Backups', 'outpost-modbot');
+  return join(projectRoot, 'backups');
+}
+
+/** Makes one backup and prunes old ones. Returns { path, files, bytes, removed }. Throws on failure. */
+export function runBackup({ dataDir, destDir, keep = 14, now = Date.now() }) {
+  if (!existsSync(dataDir)) throw new Error(`${dataDir} does not exist`);
+  mkdirSync(destDir, { recursive: true });
+  let target = join(destDir, stamp(now));
+  if (existsSync(target)) target += `-${now % 1000}`;
+  // *.tmp files are half-written saves; the scam list is re-downloaded anyway. Neither needs keeping.
+  cpSync(dataDir, target, { recursive: true, filter: (src) => !src.endsWith('.tmp') && !SKIP.has(basename(src)) });
+
+  let files = 0;
+  let bytes = 0;
+  const walk = (dir) => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      const s = statSync(p);
+      if (s.isDirectory()) walk(p); else { files++; bytes += s.size; }
+    }
+  };
+  walk(target);
+  writeFileSync(join(target, 'BACKUP-INFO.txt'), `Outpost_Guard data backup\nMade: ${new Date(now).toString()}\nFiles: ${files}\nTo restore: stop the bot (pm2 stop modbot), copy these files into the project's data folder, start it again.\n`);
+
+  const ours = readdirSync(destDir).filter((n) => NAME_RE.test(n) && statSync(join(destDir, n)).isDirectory()).sort();
+  const removed = ours.slice(0, Math.max(0, ours.length - keep));
+  for (const n of removed) rmSync(join(destDir, n), { recursive: true, force: true });
+  return { path: target, files, bytes, removed: removed.length };
+}
