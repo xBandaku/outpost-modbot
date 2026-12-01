@@ -41,7 +41,7 @@
     "keep": ["help", "serverinfo", "userinfo", "rank", "leaderboard", "history", "case", "warnings", "schedules", "rolemenu", "ticketpanel", "honeypot", "giveaway", "welcomepreview", "close"]
   },
   "verification": {
-    "enabled": false,
+    "enabled": true,
     "emoji": "✅",
     "minAccountAgeDays": 0
   },
