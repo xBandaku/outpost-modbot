@@ -3,8 +3,10 @@ import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from '
 import { dirname } from 'node:path';
 
 export class WarningStore {
-  constructor(path) {
+  /** expireDays: warnings older than this stop counting toward penalties (0 or null = never). */
+  constructor(path, { expireDays = 0 } = {}) {
     this.path = path;
+    this.expireDays = expireDays;
     this.data = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
   }
 
@@ -16,12 +18,22 @@ export class WarningStore {
     return this.data[this.key(guildId, userId)] ?? [];
   }
 
+  isExpired(warning, now = Date.now()) {
+    return this.expireDays > 0 && now - Date.parse(warning.at) > this.expireDays * 864e5;
+  }
+
+  /** Warnings that still count. Expired ones stay in the file as history. */
+  active(guildId, userId, now = Date.now()) {
+    return this.list(guildId, userId).filter((w) => !this.isExpired(w, now));
+  }
+
+  /** Adds a warning and returns how many are active now. */
   add(guildId, userId, { reason, moderatorId }) {
     const key = this.key(guildId, userId);
     const entry = { reason, moderatorId, at: new Date().toISOString() };
     this.data[key] = [...(this.data[key] ?? []), entry];
     this.save();
-    return this.data[key].length;
+    return this.active(guildId, userId).length;
   }
 
   clear(guildId, userId) {

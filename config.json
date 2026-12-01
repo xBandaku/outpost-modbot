@@ -93,7 +93,8 @@
   "warnings": {
     "timeoutAt": 3,
     "timeoutMinutes": 60,
-    "kickAt": 5
+    "kickAt": 5,
+    "expireDays": 30
   },
   "logging": {
     "enabled": true,

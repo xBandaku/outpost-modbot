@@ -69,8 +69,9 @@ commands the person asking can use.
 
 A moderator can't act on anyone whose highest role is the same as or above their own.
 
-Warnings add up: **3 warnings** gives an automatic 1 hour timeout, **5 warnings** kicks the
-member. Change these in `config.json`.
+Warnings add up: **3 active warnings** gives an automatic 1 hour timeout, **5** kicks the
+member. A warning stops counting after **30 days** (`warnings.expireDays`, `0` = never) but stays on
+record: `!warnings` shows it crossed out as expired. Change these in `config.json`.
 
 ## Setup
 
@@ -147,6 +148,7 @@ server as Outpost instead.
 | `automod.capsPercent` / `capsMinLength` | 80% / 15 letters | All-caps filter |
 | `automod.bannedWords` | empty | Words or phrases to delete (whole words only) |
 | `warnings.timeoutAt` / `kickAt` | 3 / 5 | Automatic penalties for repeat warnings |
+| `warnings.expireDays` | 30 | Days before a warning stops counting toward penalties (`0` = never) |
 | `ai.enabled` | `true` | AI moderation (needs `ANTHROPIC_API_KEY` in `.env`). Report-only: flags go to `#automod-log`, nothing is deleted |
 | `ai.model` | `claude-haiku-5-5` | Claude model that reviews messages |
 | `ai.reportMinSeverity` | `low` | Lowest severity to report (`low`, `medium`, `high`) |

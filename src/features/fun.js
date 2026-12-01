@@ -45,7 +45,7 @@ export function setupFun(ctx) {
       // Staff also see the member's moderation record.
       if (moderator.permissions.has(P.ModerateMembers) && ctx.cases) {
         fields.push(['Cases', `${ctx.cases.forUser(guild.id, member.id).length} (see \`${config.prefix}history\`)`]);
-        fields.push(['Warnings', ctx.warnings.list(guild.id, member.id).length]);
+        fields.push(['Warnings', ctx.warnings.active(guild.id, member.id).length]);
       }
       await message.reply({ embeds: [ctx.embed('fun', `👤 ${member.displayName ?? member.user.username}`, fields)] });
     },

@@ -13,7 +13,7 @@ const AI_ICONS = { harassment: '🗯️', hate: '🚫', threat: '⚠️', sexual
 
 export function setupModeration(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
-  const warnings = new WarningStore(join(ctx.dataDir, 'warnings.json'));
+  const warnings = new WarningStore(join(ctx.dataDir, 'warnings.json'), { expireDays: config.warnings.expireDays ?? 0 });
   const cases = new CaseStore(join(ctx.dataDir, 'cases.json'));
   const mutes = new JsonFile(join(ctx.dataDir, 'mutes.json'), {}); // "guildId:userId" -> unmute time (ms) or null
   const tracker = new SpamTracker(config.automod.spam);
@@ -82,8 +82,9 @@ export function setupModeration(ctx) {
       const err = await ctx.canAct(guild, moderator, target, 'moderatable');
       if (err) return message.reply(err);
       const count = warnings.add(guild.id, target.id, { reason, moderatorId: moderator.id });
-      const c = await recordCase(guild, { target, type: 'warn', moderator, reason, title: `Member warned (${count} total)` });
-      await message.reply(`⚠️ Warned **${target.user.username}** (${count} warning${count === 1 ? '' : 's'}, case #${c.id}). Reason: ${reason}`);
+      const active = warnings.expireDays > 0 ? ' active' : '';
+      const c = await recordCase(guild, { target, type: 'warn', moderator, reason, title: `Member warned (${count}${active} total)` });
+      await message.reply(`⚠️ Warned **${target.user.username}** (${count}${active} warning${count === 1 ? '' : 's'}, case #${c.id}). Reason: ${reason}`);
       await escalate(guild, target, count);
     },
   });
@@ -93,8 +94,13 @@ export function setupModeration(ctx) {
     run: async ({ message, guild, target }) => {
       const list = warnings.list(guild.id, target.id);
       if (!list.length) return message.reply(`${target.user.username} has no warnings.`);
-      const lines = list.map((w, i) => `${i + 1}. ${w.reason} (${w.at.slice(0, 10)})`);
-      await message.reply(`**${target.user.username}** has ${list.length} warning(s):\n${lines.join('\n')}`);
+      const activeCount = warnings.active(guild.id, target.id).length;
+      const lines = list.map((w, i) => {
+        const line = `${i + 1}. ${w.reason} (${w.at.slice(0, 10)})`;
+        return warnings.isExpired(w) ? `~~${line}~~ *expired*` : line;
+      });
+      const note = warnings.expireDays > 0 ? `\n*Warnings stop counting after ${warnings.expireDays} days.*` : '';
+      await message.reply(`**${target.user.username}** has ${activeCount} active warning(s) (${list.length} total):\n${lines.join('\n')}${note}`);
     },
   });
 
