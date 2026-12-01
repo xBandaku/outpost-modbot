@@ -45,6 +45,7 @@ import { setupWizard } from './features/setup.js';
 import { setupBotStatus } from './features/botstatus.js';
 import { setupCommunity } from './features/community.js';
 import { setupServerData } from './features/serverdata.js';
+import { setupVoice } from './features/voice.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 // config.json = defaults for every server; each server's !set changes live in data/settings.json.
@@ -113,6 +114,7 @@ setupLfg(ctx); // !lfg posts in the looking-for-group forum
 setupServerStatus(ctx); // self-updating game server status panel
 try { setupDashboard(ctx); } catch (err) { console.warn(`[dashboard] not started: ${err.message}`); } // web dashboard (OAuth2 sign-in with Outpost)
 setupCommunity(ctx); // birthdays, counting channel, !stars, !levelreward
+setupVoice(ctx); // temporary voice rooms + stats channels
 setupServerData(ctx); // per-server data: archive on leave, restore on rejoin, !exportdata
 setupBotStatus(ctx); // !botstatus + one-time notice of features that are on but not set up
 setupHealth(ctx); // shutdown, crash and reconnect handling

@@ -161,6 +161,7 @@ export const SETTABLE = {
   staffreport: { path: 'summary.enabled', type: 'bool', about: 'weekly staff report (Mondays 9:00)' },
   staffreportchannel: { path: 'summary.channel', type: 'channel', about: 'where the weekly staff report goes (default: mod log)' },
   appealreminder: { path: 'appeals.remindAfterHours', type: 'number', about: 'ping staff about appeals unanswered this long (0 = off)' },
+  tempvoice: { path: 'tempVoice.enabled', type: 'bool', about: 'temporary voice rooms from the "➕ Create a room" channel' },
   warnexpiry: { path: 'warnings.expireDays', type: 'number', about: 'days before a warning stops counting toward punishments (0 = never)' },
   slashcommands: { path: 'slashCommands', type: 'bool', about: 'also accept /command (except the app\'s own /kick /ban /nick /me)' },
 };

@@ -34,8 +34,8 @@ export const PARTITIONS = {
   'community.json': [
     { path: 'birthdays', kind: 'key' }, { path: 'announced', kind: 'key' }, { path: 'counting', kind: 'key' },
     { path: 'stars', kind: 'key' }, { path: 'roles', kind: 'field' }, { path: 'sticky', kind: 'key' },
-    { path: 'tempVoice', kind: 'key' }, { path: 'statChannels', kind: 'key' },
   ],
+  'voice.json': [{ path: 'rooms', kind: 'key' }, { path: 'statChannels', kind: 'key' }],
 };
 
 const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
