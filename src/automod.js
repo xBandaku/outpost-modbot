@@ -60,12 +60,42 @@ export function isMostlyCaps(content, percent, minLength) {
   return (upper / letters.length) * 100 >= percent;
 }
 
-/** Matches whole words only, so "class" doesn't trip a filter for "ass". */
+// Look-alike letters people use to dodge filters: Cyrillic/Greek lookalikes and common leetspeak.
+const LOOKALIKES = {
+  а: 'a', в: 'b', е: 'e', ё: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', ь: 'b',
+  α: 'a', β: 'b', ε: 'e', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x',
+  0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', // not "!" or "|": they're usually punctuation ("SCAM!")
+};
+
+/**
+ * Folds text to plain lowercase a-z: fancy fonts (𝓫𝓪𝓭, ｂａｄ) and accents (bàd) via NFKD,
+ * then look-alike letters and leetspeak. Everything else is kept, so word boundaries survive.
+ */
+export function foldText(text) {
+  return [...String(text).normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase()]
+    .map((ch) => LOOKALIKES[ch] ?? ch)
+    .join('');
+}
+
+const SPACED_MIN_LENGTH = 4; // "b a d" style matching only for longer words, to avoid false hits
+
+function bannedWordPattern(word) {
+  const letters = [...foldText(word).replace(/[^a-z0-9]/g, '')];
+  if (!letters.length) return null;
+  // Each letter may repeat ("baaad"); longer words may also have spaces/dots between letters ("b.a.d.w.o.r.d").
+  const gap = letters.length >= SPACED_MIN_LENGTH ? '[^a-z0-9]*' : '';
+  return new RegExp(`(^|[^a-z0-9])${letters.map((c) => `${c}+`).join(gap)}($|[^a-z0-9])`);
+}
+
+/**
+ * Matches whole words only, so "class" doesn't trip a filter for "ass".
+ * Also sees through fancy fonts, look-alike letters, leetspeak, stretched letters and (for longer words) spacing.
+ */
 export function findBannedWord(content, words) {
-  const text = content.toLowerCase();
+  if (!words?.length) return null;
+  const text = foldText(content);
   for (const word of words) {
-    const escaped = word.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    if (new RegExp(`(^|[^a-z0-9])${escaped}($|[^a-z0-9])`, 'i').test(text)) return word;
+    if (bannedWordPattern(word)?.test(text)) return word;
   }
   return null;
 }

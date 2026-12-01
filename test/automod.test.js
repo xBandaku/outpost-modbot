@@ -121,3 +121,23 @@ test('warning store: add, list, clear and persist', () => {
   assert.equal(reloaded.clear('g', 'u'), 2);
   assert.equal(new WarningStore(path).list('g', 'u').length, 0);
 });
+
+test('automod: banned words see through common filter dodges', () => {
+  const words = ['scam', 'free nitro'];
+  assert.equal(findBannedWord('𝓼𝓬𝓪𝓶', words), 'scam', 'fancy font');
+  assert.equal(findBannedWord('ｓｃａｍ alert', words), 'scam', 'full-width letters');
+  assert.equal(findBannedWord('ѕсаm', words), 'scam', 'Cyrillic look-alikes');
+  assert.equal(findBannedWord('5c@m', words), 'scam', 'leetspeak');
+  assert.equal(findBannedWord('scaaaam', words), 'scam', 'stretched letters');
+  assert.equal(findBannedWord('s c a m', words), 'scam', 'spaced out');
+  assert.equal(findBannedWord('s.c.a.m', words), 'scam', 'dotted');
+  assert.equal(findBannedWord('get FREE-N1TR0 now', words), 'free nitro', 'phrase with dash and leet');
+  assert.equal(findBannedWord('scàm', words), 'scam', 'accents');
+});
+
+test('automod: banned words still avoid false positives', () => {
+  assert.equal(findBannedWord('scampi is tasty', ['scam']), null, 'inside a longer word');
+  assert.equal(findBannedWord('I passed my class', ['ass']), null, 'short word inside others');
+  assert.equal(findBannedWord('a s s', ['ass']), null, 'short words are not matched spaced out');
+  assert.equal(findBannedWord('the bus came', ['scam']), null, 'letters spread across words');
+});

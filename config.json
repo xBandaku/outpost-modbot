@@ -46,7 +46,7 @@
     ],
     "capsPercent": 80,
     "capsMinLength": 15,
-    "bannedWords": [],
+    "bannedWords": ["free nitro", "nitro giveaway", "steam gift", "free robux", "claim your prize", "crypto giveaway", "double your crypto", "airdrop claim", "onlyfans leak", "discord.gift"],
     "deleteOnViolation": true,
     "ignoreChannels": []
   },
