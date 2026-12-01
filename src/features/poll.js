@@ -48,6 +48,7 @@ export function setupPolls(ctx) {
     clearTimeout(timers.get(messageId));
     const msg = await client.channels.fetchMessage(p.channelId, messageId).catch(() => null);
     p.ended = true;
+    p.endedAt = Date.now();
     store.save();
     if (!msg) return null;
     const results = formatResults(p.options, await countVotes(msg, p));
@@ -123,6 +124,13 @@ export function setupPolls(ctx) {
   });
 
   client.on(Events.Ready, () => {
+    // Forget polls that ended over 30 days ago, so polls.json doesn't grow forever.
+    const cutoff = Date.now() - 30 * 864e5;
+    let pruned = 0;
+    for (const [id, p] of Object.entries(store.data.polls)) {
+      if (p.ended && (p.endedAt ?? p.endsAt ?? Date.now()) < cutoff) { delete store.data.polls[id]; pruned++; }
+    }
+    if (pruned) store.save();
     for (const id of Object.keys(store.data.polls)) schedule(id);
   });
 }
