@@ -6,7 +6,7 @@ A walk-through to check every feature in the real server. You need **your accoun
 Before you start:
 
 - [ ] `pm2 ls` shows `modbot` **online**, and `pm2 logs modbot --lines 5` shows `Logged in as Outpost_Guard`.
-- [ ] The alt is **not** in Test Server yet (or leave with it first).
+- [ ] The alt is **not** in the server yet (or leave with it first).
 - [ ] Keep `#logs` and `#automod-log` open in another window: most steps post a card there.
 
 If a step fails, note the step number and copy the last lines of `pm2 logs modbot --lines 30`.

@@ -14,9 +14,9 @@ RUN npm ci --omit=dev && npm cache clean --force
 COPY src ./src
 COPY config.json ./
 
-# data/ and .env are bind-mounted at runtime. Run as the VPS user (uid 1001).
-RUN mkdir -p /app/data /app/rclone /srv/backups/headbot \
-    && chown -R 1001:1001 /app /srv/backups/headbot
+# data/, backups/ and .env are bind-mounted at runtime. Runs as uid 1001 (the VPS user that owns the files).
+RUN mkdir -p /app/data /app/rclone /app/backups \
+    && chown -R 1001:1001 /app
 
 USER 1001:1001
 ENV TZ=America/New_York

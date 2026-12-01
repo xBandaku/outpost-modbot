@@ -110,7 +110,7 @@
   },
   "backup": {
     "enabled": true,
-    "dir": "/srv/backups/headbot",
+    "dir": null,
     "hour": 3,
     "keep": 14,
     "offsite": {

@@ -42,7 +42,7 @@ async function world({ limits } = {}) {
       res.setHeader('content-type', 'application/json');
       if (req.url === '/api/v1/oauth2/token') { tokenCalls.push(new URLSearchParams(body)); return res.end(JSON.stringify({ access_token: 'AT', token_type: 'Bearer' })); }
       if (req.headers.authorization !== 'Bearer AT') { res.statusCode = 401; return res.end('{}'); }
-      if (req.url === '/api/v1/users/@me') return res.end(JSON.stringify({ id: 'u1', username: 'alice', global_name: 'Alice' }));
+      if (req.url === '/api/v1/users/@me') return res.end(JSON.stringify({ id: 'u1', username: 'alice', global_name: 'Alicn' }));
       if (req.url === '/api/v1/users/@me/guilds') return res.end(JSON.stringify([{ id: '100', permissions: '0' }, { id: '200', permissions: '0' }, { id: '300' }]));
       if (req.url === '/api/v1/oauth2/token/revoke') return res.end('{}');
       res.statusCode = 404; res.end('{}');

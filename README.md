@@ -301,6 +301,7 @@ These override `config.json` on one machine, so a PC and the VPS can share one c
 | `BOT_TOKEN` | The bot's token (required) |
 | `BOT_OWNER_IDS` | Outpost user IDs of bot owners, comma-separated |
 | `BACKUP_DIR` | Where backups go on this machine |
+| `BACKUP_HOST_DIR` | Docker only: the folder on the host that backups are written to (default `./backups`) |
 | `DASHBOARD_PUBLIC_URL` / `HOST` / `PORT` / `CLIENT_ID` / `CLIENT_SECRET` | Dashboard address and sign-in app |
 | `ANTHROPIC_API_KEY` / `AI_CHAT_API_KEY` | AI moderation / AI chat |
 | `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY` | Off-site backups to an S3 bucket |
@@ -388,6 +389,6 @@ test/                   one test file per feature
 
 ---
 
-Made for **Test Server** on Outpost · see the [changelog](CHANGELOG.md) for what's new
+Built for Outpost communities · see the [changelog](CHANGELOG.md) for what's new
 
 </div>

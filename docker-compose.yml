@@ -19,7 +19,8 @@ services:
       - ./config.json:/app/config.json:ro
       - ./.env:/app/.env:ro
       - ./rclone:/app/rclone:ro
-      - /srv/backups/headbot:/srv/backups/headbot
+      # Nightly backups: BACKUP_HOST_DIR in .env picks the folder on this machine (default ./backups).
+      - ${BACKUP_HOST_DIR:-./backups}:/app/backups
     expose:
       - "8787"
     networks:
