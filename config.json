@@ -1,5 +1,21 @@
 {
   "prefix": "!",
+  "honeypot": {
+    "enabled": true,
+    "channel": "honeypot",
+    "action": "ban",
+    "timeoutMinutes": 1440
+  },
+  "antinuke": {
+    "enabled": true,
+    "trustedUserIds": [],
+    "limits": {
+      "channelDelete": { "count": 3, "seconds": 30 },
+      "roleDelete": { "count": 3, "seconds": 30 },
+      "ban": { "count": 5, "seconds": 60 },
+      "kick": { "count": 5, "seconds": 60 }
+    }
+  },
   "roles": {
     "member": "Member",
     "muted": "Muted",

@@ -15,6 +15,7 @@ import { setupTools } from './features/tools.js';
 import { setupSupport } from './features/support.js';
 import { setupLevels } from './features/levels.js';
 import { setupSchedule } from './features/schedule.js';
+import { setupProtection } from './features/protection.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
@@ -42,6 +43,7 @@ setupTools(ctx, { configPath: join(ROOT, 'config.json') });
 setupSupport(ctx);
 setupLevels(ctx);
 setupSchedule(ctx);
+setupProtection(ctx); // honeypot + anti-nuke
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
 // ---------- !help, built from every registered command ----------

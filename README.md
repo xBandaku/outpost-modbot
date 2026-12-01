@@ -19,7 +19,12 @@ A moderation and community bot for Outpost (Fluxer).
 9. **Leveling**: 15–25 XP per message (once a minute). Level 5 gives **Trusted**. `!rank`, `!leaderboard`.
 10. **Scheduled posts**: one-off or repeating announcements that survive restarts.
 11. **Welcome image card** with the member's avatar (`!welcomepreview` to check it).
-12. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
+12. **Honeypot**: anyone (except staff) who posts in `#honeypot` is banned and their last hour of
+    messages removed. `!honeypot` posts the warning. Set `honeypot.action` to `timeout` or `kick` if you prefer.
+13. **Anti-nuke**: if one account deletes 3 channels or roles in 30s, or bans/kicks 5 people in 60s,
+    the bot removes that account's dangerous roles and pings the Owner in `#automod-log`. It can only
+    remove roles **below** the Bot role; add trusted people to `antinuke.trustedUserIds` to skip them.
+14. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
 
 Chat logs (edits/deletes) go to `#message-log`; server changes go to `#logs`.
 
