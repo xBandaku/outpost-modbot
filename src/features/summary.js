@@ -7,7 +7,7 @@ const DAY = 864e5;
 
 export function setupSummary(ctx) {
   const { config, PermissionFlags: P } = ctx;
-  const cfg = { enabled: true, channel: config.channels.modLog, weekday: 1, hour: 9, ...(config.summary ?? {}) };
+  const cfg = ctx.live(() => ({ enabled: true, channel: config.channels.modLog, weekday: 1, hour: 9, ...(config.summary ?? {}) }));
   const stats = new StatsStore(join(ctx.dataDir, 'stats.json'));
   ctx.stats = stats;
   ctx.stat = (name, n = 1) => stats.bump(name, n);
@@ -29,7 +29,7 @@ export function setupSummary(ctx) {
     if (stats.lastSummary === null) { stats.lastSummary = due; return; }
     if (stats.lastSummary >= due) return;
     stats.flush(now);
-    for (const guild of ctx.guildList()) await ctx.log(guild, cfg.channel, summaryCard(guild, due - 7 * DAY, due));
+    for (const guild of ctx.guildList()) await ctx.withGuild(guild, () => ctx.log(guild, cfg.channel, summaryCard(guild, due - 7 * DAY, due)));
     stats.lastSummary = due; // after posting, so a crash mid-post retries instead of skipping the week
   }
   ctx.summaryTick = tick;

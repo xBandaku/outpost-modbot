@@ -57,7 +57,7 @@ export function setupModeration(ctx) {
     const delay = Math.min(Math.max(until - Date.now(), 0), 2 ** 31 - 1);
     muteTimers.set(key, setTimeout(async () => {
       if (Date.now() < until) return scheduleUnmute(guild, userId, until);
-      await unmute(guild, userId, null, 'Mute expired').catch((e) => console.warn(`[mute] auto-unmute failed: ${e.message}`));
+      await ctx.withGuild(guild, () => unmute(guild, userId, null, 'Mute expired')).catch((e) => console.warn(`[mute] auto-unmute failed: ${e.message}`));
     }, delay));
   }
 
@@ -85,7 +85,7 @@ export function setupModeration(ctx) {
     const delay = Math.min(Math.max(until - Date.now(), 0), 2 ** 31 - 1); // setTimeout's ~24.8 day limit
     unbanTimers.set(key, setTimeout(() => {
       if (Date.now() < until) return scheduleUnban(guild, userId, until);
-      expireTempBan(guild, userId).catch((e) => console.warn(`[tempban] auto-unban failed: ${e.message}`));
+      ctx.withGuild(guild, () => expireTempBan(guild, userId)).catch((e) => console.warn(`[tempban] auto-unban failed: ${e.message}`));
     }, delay));
     unbanTimers.get(key).unref?.();
   }
@@ -158,7 +158,7 @@ export function setupModeration(ctx) {
     // Catch up on anyone muted or timed out while the bot was offline.
     for (const guild of ctx.guildList()) {
       const all = await guild.members.fetch?.({ limit: 1000 }).catch(() => null);
-      for (const m of all?.values?.() ?? []) notePunishment(m, { roleChanged: false });
+      ctx.withGuild(guild, () => { for (const m of all?.values?.() ?? []) notePunishment(m, { roleChanged: false }); });
     }
   });
 

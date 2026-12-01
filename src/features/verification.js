@@ -7,7 +7,7 @@ import { accountAgeDays, formatAge } from '../raid.js';
 
 export function setupVerification(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
-  const v = config.verification ?? {};
+  const v = ctx.live(() => config.verification ?? {});
   const EMOJI = v.emoji ?? '✅';
   const store = new JsonFile(join(ctx.dataDir, 'verification.json'), { panels: [] });
   const strip = (e) => (e ?? '').replace(/️/g, '');

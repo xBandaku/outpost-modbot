@@ -1,0 +1,160 @@
+// Per-server settings. config.json holds the defaults; each server can override any of them with !set.
+// Features keep reading `config.something`: `config` is a proxy that answers with the settings of the
+// server the current event belongs to (tracked with AsyncLocalStorage), or the defaults outside events.
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { JsonFile } from './jsonfile.js';
+
+const als = new AsyncLocalStorage();
+
+const isObj = (v) => v && typeof v === 'object' && !Array.isArray(v);
+function setPath(obj, path, value) {
+  const keys = path.split('.');
+  let o = obj;
+  for (const k of keys.slice(0, -1)) o = isObj(o[k]) ? o[k] : (o[k] = {});
+  o[keys.at(-1)] = value;
+}
+export function getPath(obj, path) {
+  return path.split('.').reduce((o, k) => (o == null ? undefined : o[k]), obj);
+}
+
+/** Which server does this event belong to? Looks through the event's arguments. */
+export function guildIdOf(args) {
+  for (const a of args) {
+    if (!a || typeof a !== 'object') continue;
+    const id = a.guildId ?? a.guild?.id ?? a.reaction?.guildId ?? a.message?.guildId;
+    if (typeof id === 'string' && id) return id;
+  }
+  return null;
+}
+
+export class Settings {
+  /** defaults: the parsed config.json object. path: where server overrides are saved. */
+  constructor(defaults, path) {
+    this.defaults = defaults;
+    this.file = new JsonFile(path, {}); // guildId -> { "dotted.path": value }
+    this.cache = new Map();
+  }
+
+  /** Full settings for a server: defaults with that server's overrides applied. */
+  for(guildId) {
+    if (!guildId) return this.defaults;
+    if (!this.cache.has(guildId)) {
+      const merged = structuredClone(this.defaults);
+      for (const [path, value] of Object.entries(this.file.data[guildId] ?? {})) setPath(merged, path, value);
+      this.cache.set(guildId, merged);
+    }
+    return this.cache.get(guildId);
+  }
+
+  overrides(guildId) { return { ...(this.file.data[guildId] ?? {}) }; }
+
+  set(guildId, path, value) {
+    (this.file.data[guildId] ??= {})[path] = value;
+    this.file.save();
+    this.cache.delete(guildId);
+  }
+
+  reset(guildId, path) {
+    if (this.file.data[guildId]) delete this.file.data[guildId][path];
+    this.file.save();
+    this.cache.delete(guildId);
+  }
+
+  /** Swap in new defaults (after !reload). */
+  replaceDefaults(next) {
+    this.defaults = next;
+    this.cache.clear();
+  }
+
+  /** Runs fn with `guildId` as the current server, so config reads inside it use that server's settings. */
+  run(guildId, fn) { return als.run({ guildId }, fn); }
+  currentGuildId() { return als.getStore()?.guildId ?? null; }
+
+  /** The object features use as `config`. */
+  proxy() {
+    const self = this;
+    return new Proxy({}, {
+      get: (_t, key) => self.for(self.currentGuildId())[key],
+      set: (_t, key, value) => { self.defaults[key] = value; self.cache.clear(); return true; },
+      has: (_t, key) => key in self.for(self.currentGuildId()),
+      ownKeys: () => Reflect.ownKeys(self.for(self.currentGuildId())),
+      getOwnPropertyDescriptor: (_t, key) => {
+        const v = self.for(self.currentGuildId());
+        return key in v ? { value: v[key], enumerable: true, configurable: true, writable: true } : undefined;
+      },
+    });
+  }
+}
+
+// ---------- what !set can change ----------
+// type: channel | role | roles | bool | number | text
+export const SETTABLE = {
+  prefix: { path: 'prefix', type: 'text', about: 'command prefix' },
+  modlog: { path: 'channels.modLog', type: 'channel', about: 'cases, joins/leaves, server changes' },
+  automodlog: { path: 'channels.automodLog', type: 'channel', about: 'automod, reports, alerts' },
+  messagelog: { path: 'logging.messageChannel', type: 'channel', about: 'edited and deleted messages' },
+  modmail: { path: 'modmail.channel', type: 'channel', about: 'modmail threads, appeals, transcripts' },
+  welcome: { path: 'welcome.channel', type: 'channel', about: 'welcome messages' },
+  welcomemessage: { path: 'welcome.message', type: 'text', about: 'welcome text ({user} {server} {count} {rules})' },
+  goodbye: { path: 'goodbye.channel', type: 'channel', about: 'goodbye messages' },
+  rules: { path: 'welcome.rulesChannel', type: 'channel', about: 'channel {rules} links to' },
+  starboard: { path: 'starboard.channel', type: 'channel', about: 'starboard' },
+  polls: { path: 'polls.channel', type: 'channel', about: 'where !poll posts' },
+  verifychannel: { path: 'verification.channel', type: 'channel', about: 'verification panel channel' },
+  memberrole: { path: 'roles.member', type: 'role', about: 'given on join / after verifying' },
+  mutedrole: { path: 'roles.muted', type: 'role', about: 'used by !mute' },
+  modrole: { path: 'modmail.pingRole', type: 'role', about: 'pinged for modmail and tickets' },
+  staffroles: { path: 'roles.staff', type: 'roles', about: 'added to tickets; can talk during !lockdown' },
+  exemptroles: { path: 'roles.exempt', type: 'roles', about: 'never touched by automod' },
+  verification: { path: 'verification.enabled', type: 'bool', about: 'react-to-verify gate' },
+  autorole: { path: 'autoRole', type: 'bool', about: 'give the member role on join' },
+  automod: { path: 'automod.enabled', type: 'bool', about: 'automod on/off' },
+  invites: { path: 'automod.blockInvites', type: 'bool', about: 'delete invite links to other servers' },
+  maxmentions: { path: 'automod.maxMentions', type: 'number', about: 'most mentions per message' },
+  welcomeon: { path: 'welcome.enabled', type: 'bool', about: 'post welcome messages' },
+  goodbyeon: { path: 'goodbye.enabled', type: 'bool', about: 'post goodbye messages' },
+  tickets: { path: 'tickets.enabled', type: 'bool', about: 'ticket panel' },
+  modmailon: { path: 'modmail.enabled', type: 'bool', about: 'modmail by DM' },
+  leveling: { path: 'leveling.enabled', type: 'bool', about: 'XP and levels' },
+  starboardon: { path: 'starboard.enabled', type: 'bool', about: 'starboard' },
+};
+
+/**
+ * Turns what someone typed into a value to store. Channels and roles are stored by name (features find
+ * them by name), so a mention is turned into that channel's or role's current name.
+ * Returns { value } or { error }.
+ */
+export function parseSetting(def, raw, guild) {
+  const text = (raw ?? '').trim();
+  if (!text) return { error: 'Give a value.' };
+  switch (def.type) {
+    case 'bool': {
+      if (/^(on|true|yes|enable|enabled|1)$/i.test(text)) return { value: true };
+      if (/^(off|false|no|disable|disabled|0)$/i.test(text)) return { value: false };
+      return { error: 'Use `on` or `off`.' };
+    }
+    case 'number': {
+      const n = Number(text);
+      return Number.isFinite(n) && n >= 0 ? { value: n } : { error: 'Give a number.' };
+    }
+    case 'channel': {
+      const id = /^<#(\d+)>$/.exec(text)?.[1] ?? (/^\d{5,}$/.test(text) ? text : null);
+      const ch = id ? guild.channels.get(id) : guild.channels.find((c) => c.name?.toLowerCase() === text.replace(/^#/, '').toLowerCase());
+      return ch ? { value: ch.name } : { error: `No channel ${text}.` };
+    }
+    case 'role':
+    case 'roles': {
+      const parts = def.type === 'roles' ? text.split(/[\s,]+/).filter(Boolean) : [text];
+      const names = [];
+      for (const part of parts) {
+        const id = /^<@&(\d+)>$/.exec(part)?.[1] ?? (/^\d{5,}$/.test(part) ? part : null);
+        const role = id ? guild.roles.get(id) : guild.roles.find((r) => r.name.toLowerCase() === part.replace(/^@/, '').toLowerCase());
+        if (!role) return { error: `No role ${part}.` };
+        names.push(role.name);
+      }
+      return { value: def.type === 'roles' ? names : names[0] };
+    }
+    default:
+      return { value: text.slice(0, 1000) };
+  }
+}

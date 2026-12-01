@@ -16,7 +16,7 @@ export const Verdict = z.object({
 });
 
 // Frozen text: no dates or IDs in here, so the prefix stays identical between requests.
-export const SYSTEM_PROMPT = `You review chat messages for a small, friendly gaming community called Test Server on Outpost, a Discord-style chat app.
+export const SYSTEM_PROMPT = `You review chat messages for an online community on Outpost, a Discord-style chat app.
 
 Flag a message only if it clearly breaks one of these rules:
 - harassment: insults or bullying aimed at a person, telling someone to kill themselves

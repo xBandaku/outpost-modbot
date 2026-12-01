@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import { Client, Events } from '@fluxerjs/core';
 import { createContext } from './context.js';
+import { Settings, guildIdOf } from './settings.js';
 import { RecentRemovals } from './removals.js';
 import { setupModeration } from './features/moderation.js';
 import { setupMembers } from './features/members.js';
@@ -26,9 +27,13 @@ import { setupPolls } from './features/poll.js';
 import { setupGuard } from './features/guard.js';
 import { setupReminders } from './features/remind.js';
 import { setupSelfCheck } from './features/selfcheck.js';
+import { setupServerSettings } from './features/serversettings.js';
+import { setupWizard } from './features/setup.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
-const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
+// config.json = defaults for every server; each server's !set changes live in data/settings.json.
+const settings = new Settings(JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8')), join(ROOT, 'data', 'settings.json'));
+const config = settings.proxy();
 
 const OUTPOST_URL = process.env.OUTPOST_URL ?? 'https://outpost.unknowngamer.dev';
 const TOKEN = process.env.BOT_TOKEN;
@@ -41,7 +46,15 @@ if (!TOKEN) {
 // Keeping recent messages in memory lets the message logger show the text of deleted messages.
 const client = await Client.fromDiscovery(OUTPOST_URL, { cache: { messages: config.logging?.cachedMessagesPerChannel ?? 200 } });
 
+// Every event handler runs "inside" the server the event came from, so `config` reads give that
+// server's settings. Events with no server (DMs, ready) see the defaults.
+const on = client.on.bind(client);
+client.on = (event, handler) => on(event, (...args) => settings.run(guildIdOf(args), () => handler(...args)));
+
 const ctx = createContext({ client, config, dataDir: join(ROOT, 'data'), appUrl: OUTPOST_URL.replace(/\/$/, '') });
+ctx.settings = settings;
+/** Runs fn with a given server's settings in effect (for timers and loops outside events). */
+ctx.withGuild = (guildOrId, fn) => settings.run(typeof guildOrId === 'string' ? guildOrId : guildOrId?.id, fn);
 ctx.removals = new RecentRemovals();
 
 setupSummary(ctx); // first, so ctx.stat exists for everything else
@@ -64,6 +77,8 @@ setupPolls(ctx); // !poll in #polls
 setupGuard(ctx); // alt detection + raid mode slowmode
 setupReminders(ctx); // !remind for staff
 setupSelfCheck(ctx); // warns in #automod-log if the bot can't post where it needs to
+setupServerSettings(ctx); // !settings / !set per server
+setupWizard(ctx); // !setup creates what a server is missing
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
 // ---------- !help, built from every registered command ----------

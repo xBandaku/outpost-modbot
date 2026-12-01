@@ -36,11 +36,11 @@ export function setupBackup(ctx, { projectRoot = dirname(ctx.dataDir) } = {}) {
       failedDay = dayOf(now); // one alert per day, not one every half hour
       console.warn(`[backup] failed: ${err.message}`);
       for (const guild of ctx.guildList()) {
-        await ctx.log(guild, config.channels.modLog, ctx.card({
+        await ctx.withGuild(guild, () => ctx.log(guild, config.channels.modLog, ctx.card({
           kind: 'danger', title: '💾 Nightly backup failed',
           summary: `The bot couldn't back up its data. Cases, warnings and levels are not protected until this is fixed.`,
           details: [`⚠️ **Error:** ${err.message}`, `📁 **Backup folder:** \`${destDir}\``, `Try \`${config.prefix}backup\` after fixing it.`],
-        }));
+        })));
       }
     }
   }

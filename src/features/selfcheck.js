@@ -15,7 +15,7 @@ export function requiredChannels(config) {
   if (config.modmail?.enabled) add(need, config.modmail.channel, ['AttachFiles']);
   if (config.starboard?.enabled) add(need, config.starboard.channel);
   if (config.polls) add(need, config.polls.channel ?? 'polls', ['AddReactions', 'ManageMessages']);
-  if (config.verification?.enabled) add(need, 'verify', ['AddReactions', 'ManageMessages']);
+  if (config.verification?.enabled) add(need, config.verification.channel ?? 'verify', ['AddReactions', 'ManageMessages']);
   if (config.tickets?.enabled) add(need, 'tickets', ['AddReactions', 'ManageMessages']);
   if (config.welcome?.enabled) add(need, config.welcome.channel, ['AttachFiles']);
   if (config.goodbye?.enabled) add(need, config.goodbye.channel);
@@ -47,15 +47,17 @@ export function setupSelfCheck(ctx) {
   client.on(Events.Ready, async () => {
     await new Promise((r) => setTimeout(r, 5000)); // let servers finish loading
     for (const guild of ctx.guildList()) {
-      const problems = await check(guild).catch((e) => [`self-check failed: ${e.message}`]);
-      if (!problems.length) { console.log('[selfcheck] all bot channels OK'); continue; }
-      console.warn(`[selfcheck] ${problems.length} problem(s): ${problems.join(' | ')}`);
-      await ctx.log(guild, config.channels.automodLog, ctx.card({
-        kind: 'danger', title: '⚠️ The bot is missing permissions',
-        summary: 'Some features will fail until these are fixed. Give the **Bot** role these permissions in each channel (Channel settings → Permissions → Bot).',
-        details: problems,
-        footer: 'Checked at startup. Moving a channel into a category can reset its permissions.',
-      }));
+      await ctx.withGuild(guild, async () => {
+        const problems = await check(guild).catch((e) => [`self-check failed: ${e.message}`]);
+        if (!problems.length) { console.log('[selfcheck] all bot channels OK'); return; }
+        console.warn(`[selfcheck] ${problems.length} problem(s): ${problems.join(' | ')}`);
+        await ctx.log(guild, config.channels.automodLog, ctx.card({
+          kind: 'danger', title: '⚠️ The bot is missing permissions',
+          summary: 'Some features will fail until these are fixed. Give the **Bot** role these permissions in each channel (Channel settings → Permissions → Bot).',
+          details: problems,
+          footer: 'Checked at startup. Moving a channel into a category can reset its permissions.',
+        }));
+      });
     }
   });
 }

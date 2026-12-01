@@ -105,8 +105,12 @@ export function setupTools(ctx, { configPath }) {
         return message.reply(`❌ config.json has an error, nothing changed: ${err.message}`);
       }
       // Replace the settings in place, so every feature sees the new values.
-      for (const key of Object.keys(config)) delete config[key];
-      Object.assign(config, fresh);
+      if (ctx.settings) {
+        ctx.settings.replaceDefaults(fresh); // per-server !set changes stay on top of the new defaults
+      } else {
+        for (const key of Object.keys(config)) delete config[key];
+        Object.assign(config, fresh);
+      }
       await message.reply('✅ Reloaded config.json. (Spam and raid limits take effect after a restart.)');
     },
   });

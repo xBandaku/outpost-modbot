@@ -70,6 +70,23 @@ Chat logs (edits/deletes) go to `#message-log`; server changes go to `#logs`.
 Owner, Admin, Moderator and Bot roles are never touched by automod. `!help` lists only the
 commands the person asking can use.
 
+## Using it on any server
+
+The bot works on any Outpost server, and on several at once. `config.json` holds the **defaults**;
+each server changes its own settings with commands, saved in `data/settings.json`.
+
+1. Invite the bot and give its role the permissions listed under Setup, above the roles it manages.
+2. Run **`!setup`** (Manage server). It creates whatever is missing and never changes what exists:
+   the staff log channels (in a private *Moderation* category), the **Muted** role blocked from talking
+   in every channel, and `#verify` / `#tickets` with their panels when those features are on. Safe to run again.
+3. Run **`!settings`** to see everything, and **`!set <name> <value>`** to change it for this server:
+   `!set modlog #mod-log`, `!set staffroles @Admin @Mods`, `!set modrole @Helpers`, `!set verification off`,
+   `!set prefix ?`. `!set <name> reset` goes back to the default.
+4. At every start the bot checks it can post in the channels it uses, and warns in the automod log if not.
+
+Modmail: if someone shares several servers with the bot, it asks which server's staff they want.
+Ban appeals go to the server that banned them.
+
 ## Commands
 
 | Command | Who | What |

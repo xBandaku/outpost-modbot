@@ -20,12 +20,24 @@ export function setupSupport(ctx) {
     const role = ctx.findRole(guild, config.modmail?.pingRole ?? 'Moderator');
     return role ? `<@&${role.id}>` : undefined;
   };
-  const home = () => ctx.guildList()[0]; // Outpost_Guard serves one server
+  const home = () => ctx.guildList()[0]; // fallback when an event carries no server
 
   // ---------- modmail: DMs to the bot ----------
 
-  async function openModmail(user) {
-    const guild = home();
+  // Which server is a DM for? The one with an open conversation, else the only shared server with modmail
+  // on, else we ask. userId -> { guildIds, held: [messages] } while we wait for them to pick.
+  const picking = new Map();
+  const modmailOn = (guild) => (ctx.settings?.for(guild.id) ?? config).modmail?.enabled;
+  async function sharedGuilds(userId) {
+    const out = [];
+    for (const g of ctx.guildList()) {
+      if (!modmailOn(g)) continue;
+      if (await g.members.resolve(userId).catch(() => null)) out.push(g);
+    }
+    return out;
+  }
+
+  async function openModmail(user, guild) {
     const channel = guild && ctx.findChannel(guild, config.modmail.channel);
     if (!channel) throw new Error(`#${config.modmail.channel} not found`);
     const thread = await channel.threads.create({ name: `📬 ${safeName(user.username)}`, type: ChannelType.PublicThread, autoArchiveDuration: 10080 });
@@ -35,7 +47,7 @@ export function setupSupport(ctx) {
       embeds: [ctx.card({
         kind: 'info', title: '📬 New modmail', author: user,
         summary: `<@${user.id}> messaged the staff team.${member ? '' : ' ⚠️ They are **not** in the server.'}`,
-        details: ['💬 Type here to reply: your message is sent to them as **Test Server staff**.', '🤫 Lines starting with `//` stay private to staff.', `✅ \`${config.prefix}close [reason]\` or react ${CLOSE} when you're done. A transcript goes to #${config.modmail.channel}.`],
+        details: [`💬 Type here to reply: your message is sent to them as **${guild.name} staff**.`, '🤫 Lines starting with `//` stay private to staff.', `✅ \`${config.prefix}close [reason]\` or react ${CLOSE} when you're done. A transcript goes to #${config.modmail.channel}.`],
         footer: `User ID ${user.id}`,
       })],
     });
@@ -46,23 +58,56 @@ export function setupSupport(ctx) {
     return thread.id;
   }
 
+  /** Sends one DM into the server's modmail thread, opening the thread first if needed. */
+  async function relayToModmail(message, guild) {
+    const uid = message.author.id;
+    const entry = open.data.threads[key('modmail', uid)];
+    const isNew = !entry && !opening.has(uid);
+    if (isNew) opening.set(uid, openModmail(message.author, guild).finally(() => opening.delete(uid)));
+    const threadId = entry?.threadId ?? (await opening.get(uid));
+    const files = [...(message.attachments?.values?.() ?? [])].map((a) => a.url).join('\n');
+    await client.channels.send(threadId, { embeds: [ctx.card({
+      kind: 'message', title: '💬 Member', author: message.author,
+      summary: `${message.content || ''}${files ? `\n${files}` : ''}`.slice(0, 3900) || '*(empty)*',
+    })] });
+    await message.react('✅').catch(() => {});
+    if (isNew) {
+      await message.reply(`📬 Your message has been sent to the **${guild.name}** staff team. Anything else you send here goes to them too. A staff member will reply here soon.`);
+    }
+  }
+
   ctx.onDirectMessage = async (message) => {
-    if (!config.modmail?.enabled || message.author.bot) return;
+    if (message.author.bot) return;
+    const uid = message.author.id;
     try {
-      const uid = message.author.id;
+      // 1. An open conversation, or one being opened right now, decides the server.
       const entry = open.data.threads[key('modmail', uid)];
-      const isNew = !entry && !opening.has(uid);
-      if (isNew) opening.set(uid, openModmail(message.author).finally(() => opening.delete(uid)));
-      const threadId = entry?.threadId ?? (await opening.get(uid));
-      const files = [...(message.attachments?.values?.() ?? [])].map((a) => a.url).join('\n');
-      await client.channels.send(threadId, { embeds: [ctx.card({
-        kind: 'message', title: '💬 Member', author: message.author,
-        summary: `${message.content || ''}${files ? `\n${files}` : ''}`.slice(0, 3900) || '*(empty)*',
-      })] });
-      await message.react('✅').catch(() => {});
-      if (isNew) {
-        await message.reply('📬 Your message has been sent to the **Test Server** staff team. Anything else you send here goes to them too. A staff member will reply here soon.');
+      let guild = entry ? client.guilds.get(entry.guildId) : null;
+
+      // 2. They were asked to pick a server and replied with a number.
+      const pick = picking.get(uid);
+      if (!guild && pick) {
+        const n = Number.parseInt(message.content, 10);
+        const chosen = Number.isInteger(n) ? client.guilds.get(pick.guildIds[n - 1]) : null;
+        if (!chosen) {
+          pick.held.push(message);
+          return message.reply(`Reply with a number from 1 to ${pick.guildIds.length} to choose the server.`);
+        }
+        picking.delete(uid);
+        return ctx.withGuild(chosen, async () => { for (const m of pick.held) await relayToModmail(m, chosen); });
       }
+
+      // 3. Otherwise: the one server they share with the bot, or ask.
+      if (!guild) {
+        const shared = await sharedGuilds(uid);
+        if (shared.length > 1) {
+          picking.set(uid, { guildIds: shared.map((g) => g.id), held: [message] });
+          return message.reply(`Which server's staff do you want to reach?\n${shared.map((g, i) => `**${i + 1}.** ${g.name}`).join('\n')}\n\nReply with the number.`);
+        }
+        guild = shared[0] ?? (ctx.guildList().length === 1 ? home() : null);
+      }
+      if (!guild || !modmailOn(guild)) return;
+      await ctx.withGuild(guild, () => relayToModmail(message, guild));
     } catch (err) {
       console.warn(`[modmail] ${err.message}`);
       await message.reply("Sorry, I couldn't reach the staff team right now. Please try again later.").catch(() => {});
@@ -78,7 +123,8 @@ export function setupSupport(ctx) {
     const { userId } = found[1];
     try {
       const user = await client.users.resolve(userId);
-      await user.send(`**Test Server staff:** ${message.content}`.slice(0, 3900));
+      const guildName = client.guilds.get(found[1].guildId)?.name ?? 'Server';
+      await user.send(`**${guildName} staff:** ${message.content}`.slice(0, 3900));
       await message.react('📨').catch(() => {});
     } catch (err) {
       await message.reply(`⚠️ Couldn't deliver that: ${err.message}. They may have DMs turned off or left the server.`).catch(() => {});

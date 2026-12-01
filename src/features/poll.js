@@ -9,7 +9,7 @@ const strip = (e) => (e ?? '').replace(/️/g, '');
 
 export function setupPolls(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
-  const cfg = { channel: 'polls', pingRole: 'Polls', singleChoice: true, ...(config.polls ?? {}) };
+  const cfg = ctx.live(() => ({ channel: 'polls', pingRole: 'Polls', singleChoice: true, ...(config.polls ?? {}) }));
   const store = new JsonFile(join(ctx.dataDir, 'polls.json'), { polls: {} });
   const timers = new Map();
 

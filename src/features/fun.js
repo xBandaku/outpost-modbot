@@ -53,7 +53,7 @@ export function setupFun(ctx) {
 
   // ---------- starboard ----------
 
-  const star = config.starboard;
+  const star = ctx.live(() => config.starboard ?? {});
   if (star?.enabled) {
     const posted = new JsonFile(join(ctx.dataDir, 'starboard.json'), {}); // original message id -> starboard message id
 

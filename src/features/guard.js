@@ -82,7 +82,7 @@ export function setupGuard(ctx) {
     const mode = store.data.raidMode;
     if (!mode) return;
     clearTimeout(raidTimer);
-    raidTimer = setTimeout(() => endRaidMode().catch((e) => console.warn(`[raidmode] ${e.message}`)), Math.max(0, mode.until - Date.now()));
+    raidTimer = setTimeout(() => ctx.withGuild(mode.guildId, () => endRaidMode()).catch((e) => console.warn(`[raidmode] ${e.message}`)), Math.max(0, mode.until - Date.now()));
     raidTimer.unref?.();
   }
 

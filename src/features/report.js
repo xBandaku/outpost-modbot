@@ -5,7 +5,7 @@ const quote = (text, max = 700) => (text ? `> ${text.slice(0, max).replace(/\n/g
 
 export function setupReport(ctx) {
   const { client, config } = ctx;
-  const cfg = { enabled: true, cooldownSeconds: 60, channel: config.channels.automodLog, ...(config.report ?? {}) };
+  const cfg = ctx.live(() => ({ enabled: true, cooldownSeconds: 60, channel: config.channels.automodLog, ...(config.report ?? {}) }));
   const lastReport = new Map(); // reporterId -> time, to stop report spam
 
   async function repliedTo(message) {

@@ -7,13 +7,13 @@ export function setupLogging(ctx) {
   const { client, config } = ctx;
   const opts = config.logging ?? {};
   if (!opts.enabled) return;
-  const channelName = opts.channel ?? config.channels.modLog;
+  const mainChannel = () => config.logging?.channel ?? config.channels.modLog; // per server
 
   // Chatty events (edits, deletes, voice) go to their own channel when it exists, so #logs stays readable.
   // Both helpers read config each time, so !reload applies changes immediately.
   const chatChannel = (guild) => {
     const name = config.logging?.messageChannel;
-    return name && ctx.findChannel(guild, name) ? name : channelName;
+    return name && ctx.findChannel(guild, name) ? name : mainChannel();
   };
   const ignored = (guild, channelId) => {
     const name = guild.channels.get(channelId)?.name;
@@ -71,7 +71,7 @@ export function setupLogging(ctx) {
       if (!d) return;
       const guild = client.guilds.get(entry.guildId);
       if (!guild) return;
-      await ctx.log(guild, channelName, ctx.card({
+      await ctx.log(guild, mainChannel(), ctx.card({
         kind: d.kind, title: d.title, author: await ctx.resolveUser(guild, d.actorId),
         summary: d.summary, details: d.details,
       }));

@@ -10,10 +10,9 @@ const safeName = (s) => s.replace(/[^\p{L}\p{N} _-]/gu, '').slice(0, 80) || 'mem
 
 export function setupAppeals(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
-  const cfg = { enabled: true, channel: config.modmail?.channel ?? 'modmail', cooldownDays: 30, ...(config.appeals ?? {}) };
+  const cfg = ctx.live(() => ({ enabled: true, channel: config.modmail?.channel ?? 'modmail', cooldownDays: 30, ...(config.appeals ?? {}) }));
   const store = new JsonFile(join(ctx.dataDir, 'appeals.json'), { open: {}, denied: {} });
   const opening = new Map();
-  const home = () => ctx.guildList()[0];
   const byThread = (threadId) => Object.entries(store.data.open).find(([, a]) => a.threadId === threadId);
 
   /** The ban record, or null if they aren't banned. */
@@ -65,10 +64,19 @@ export function setupAppeals(ctx) {
 
   // DMs from banned people become appeals; everything else falls through to modmail.
   const modmail = ctx.onDirectMessage;
+  /** The server that banned this person (and the ban), checking every server with appeals on. */
+  async function bannedIn(uid) {
+    for (const g of ctx.guildList()) {
+      if ((ctx.settings?.for(g.id) ?? config).appeals?.enabled === false) continue;
+      const ban = await banOf(g, uid);
+      if (ban) return { guild: g, ban };
+    }
+    return null;
+  }
+
   ctx.onDirectMessage = async (message) => {
     const uid = message.author.id;
-    const guild = home();
-    if (!cfg.enabled || !guild || message.author.bot) return modmail?.(message);
+    if (message.author.bot) return modmail?.(message);
     const entry = store.data.open[uid];
     try {
       if (entry || opening.has(uid)) {
@@ -77,10 +85,19 @@ export function setupAppeals(ctx) {
         await message.react('✅').catch(() => {});
         return;
       }
-      const ban = await banOf(guild, uid);
-      if (!ban) return modmail?.(message);
+      const found = await bannedIn(uid);
+      if (!found) return modmail?.(message);
+      await ctx.withGuild(found.guild, () => startAppeal(message, found.guild, found.ban));
+    } catch (err) {
+      console.warn(`[appeals] ${err.message}`);
+      await message.reply("Sorry, I couldn't send your appeal right now. Please try again later.").catch(() => {});
+    }
+  };
 
-      const deniedAt = store.data.denied[uid];
+  async function startAppeal(message, guild, ban) {
+    const uid = message.author.id;
+    {
+      const deniedAt = store.data.denied[`${guild.id}:${uid}`] ?? store.data.denied[uid];
       if (deniedAt && Date.now() - deniedAt < cfg.cooldownDays * DAY) {
         const days = Math.ceil((deniedAt + cfg.cooldownDays * DAY - Date.now()) / DAY);
         return message.reply(`Your last appeal was refused. You can appeal again in ${days} day(s).`);
@@ -88,11 +105,8 @@ export function setupAppeals(ctx) {
       opening.set(uid, openAppeal(message.author, guild, ban, message.content ?? '').finally(() => opening.delete(uid)));
       await opening.get(uid);
       await message.reply(`⚖️ Your appeal has been sent to the **${guild.name}** staff team. They may ask you questions here. You'll get a reply when they decide.`);
-    } catch (err) {
-      console.warn(`[appeals] ${err.message}`);
-      await message.reply("Sorry, I couldn't send your appeal right now. Please try again later.").catch(() => {});
     }
-  };
+  }
 
   // Staff messages in an appeal thread go to the appellant.
   client.on(Events.MessageCreate, async (message) => {
@@ -121,9 +135,10 @@ export function setupAppeals(ctx) {
       }
       ctx.cases?.add(guild.id, { userId, type: 'unban', moderatorId: moderator.id, reason: `Appeal accepted: ${note}` });
       ctx.clearTempBan?.(guild.id, userId);
+      delete store.data.denied[`${guild.id}:${userId}`];
       delete store.data.denied[userId];
     } else {
-      store.data.denied[userId] = Date.now();
+      store.data.denied[`${guild.id}:${userId}`] = Date.now(); // per server: a refusal in one server doesn't block another
     }
     delete store.data.open[userId];
     store.save();

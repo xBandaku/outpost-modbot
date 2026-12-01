@@ -39,10 +39,12 @@ export function setupHealth(ctx) {
     console.log(`[gateway] back online after ${formatDuration(Math.max(1000, Math.round(ms / 1000) * 1000))}`);
     if (ms < (config.health?.alertAfterSeconds ?? 60) * 1000) return; // short blips aren't worth a ping
     for (const guild of ctx.guildList()) {
-      await ctx.log(guild, config.channels.automodLog, ctx.card({
-        kind: 'update', title: '🔌 Connection restored',
-        summary: `Outpost_Guard lost its connection for about **${formatDuration(Math.round(ms / 60e3) * 60e3 || 60e3)}**. Automod and logging were paused during that time.`,
-      }));
+      await ctx.withGuild(guild, async () => {
+        await ctx.log(guild, config.channels.automodLog, ctx.card({
+          kind: 'update', title: '🔌 Connection restored',
+          summary: `Outpost_Guard lost its connection for about **${formatDuration(Math.round(ms / 60e3) * 60e3 || 60e3)}**. Automod and logging were paused during that time.`,
+        }));
+      });
     }
   }
   client.on(Events.ShardResumed, backOnline);

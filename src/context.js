@@ -114,6 +114,20 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
       try { await thread.setArchived(true); return 'archived'; } catch { return null; }
     },
 
+    /**
+     * A settings object that is worked out again on every read, so per-server settings apply.
+     * Use instead of copying a section of config once at startup: ctx.live(() => ({ ...defaults, ...config.x })).
+     */
+    /** Runs fn with a server's settings in effect (index.js replaces this with the real one). */
+    withGuild: (_guild, fn) => fn(),
+
+    live(build) {
+      return new Proxy({}, {
+        get: (_t, key) => build()?.[key],
+        has: (_t, key) => key in (build() ?? {}),
+      });
+    },
+
     /** Deletes one of the bot's own messages after `seconds` (0 or less keeps it). */
     autoDelete(msg, seconds) {
       if (!msg?.delete || !(seconds > 0)) return;
