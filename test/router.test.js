@@ -7,6 +7,9 @@ import { PermissionFlags as P } from '@fluxerjs/core';
 import { createContext } from '../src/context.js';
 import { setupRouter, helpPages, PREV, NEXT } from '../src/router.js';
 
+/** The visible text of a reply: plain content, or an embed's title, description and footer. */
+const txt = (r) => (typeof r === 'string' ? r : [r?.content, ...(r?.embeds ?? []).map((e) => { const j = e.toJSON?.() ?? e; return [j.title, j.description, j.footer?.text].filter(Boolean).join('\n'); })].filter(Boolean).join('\n'));
+
 function world({ staff = false, config: extra = {} } = {}) {
   const config = { prefix: '!', roles: { exempt: [] }, channels: {}, autoDelete: {}, ...extra };
   const sentElsewhere = [];
@@ -55,11 +58,11 @@ test('a mistyped command gets "did you mean" with only commands you can use; sho
 test('!help <command> explains one command, including the permission and /form', async () => {
   const w = world({ staff: true });
   await w.send('!help warn');
-  assert.match(w.replies[0], /\*\*!warn @user reason\*\*\nWarn someone\.\nAlso works as `\/warn @user reason`\.\n🔒 Needs the \*\*Moderate Members\*\* permission\./);
+  assert.match(txt(w.replies[0]), /\*\*!warn @user reason\*\*\nWarn someone\.\nAlso works as `\/warn @user reason`\.\n🔒 Needs the \*\*Moderate Members\*\* permission\./);
   await w.send('/help rnak');
   assert.match(w.replies[1], /no `!rnak` command\. Did you mean `!rank`\?/);
   await w.send('!help');
-  assert.match(w.replies[2], /!help <command>` shows details[\s\S]*work with `\/`/);
+  assert.match(txt(w.replies[2]), /!help <command>` shows details[\s\S]*work with `\/`/);
 });
 
 test('permission check still applies to the /form', async () => {
@@ -77,20 +80,16 @@ test('helpPages: one category per page in a fixed order; a long category is spli
     ...Array.from({ length: 40 }, (_, i) => ({ name: `s${i}`, usage: `setting${i} <value>`, description: 'x'.repeat(60), category: 'Setup' })),
   ];
   const pages = helpPages(cmds, '!', 1500);
-  assert.match(pages[0], /^\*\*General\*\*/);
-  assert.match(pages[1], /^\*\*Fun\*\*/);
-  assert.match(pages[2], /^\*\*Moderation\*\*/);
-  assert.match(pages[3], /^\*\*Setup\*\*/);
-  assert.match(pages[4], /^\*\*Setup \(continued\)\*\*/);
-  assert.ok(pages.every((p) => p.length <= 1500 + 40), 'every page fits');
-  assert.equal(pages.join('\n').match(/!setting\d+/g).length, 40, 'nothing lost between pages');
+  assert.deepEqual(pages.map((p) => p.title), ['General', 'Fun', 'Moderation', 'Setup', 'Setup (continued)', 'Setup (continued)']);
+  assert.ok(pages.every((p) => p.lines.join('\n').length <= 1500), 'every page fits');
+  assert.equal(pages.flatMap((p) => p.lines).join('\n').match(/!setting\d+/g).length, 40, 'nothing lost between pages');
 });
 
 test('!help pages: arrows react, only the asker turns pages, wraps around, "!help 2" and "!help moderation" jump', async () => {
   const edits = [];
   const removed = [];
   const reacted = [];
-  const msg = { edit: async (b) => edits.push(b.content), removeReaction: async (e, u) => removed.push([e, u]) };
+  const msg = { edit: async (b) => edits.push(txt(b)), removeReaction: async (e, u) => removed.push([e, u]) };
   const client = { on() {}, user: { id: 'bot' }, guilds: new Map(), channels: { send: async () => ({ id: 'x' }), fetchMessage: async () => msg } };
   const ctx = createContext({ client, config: { prefix: '!', roles: { exempt: [] }, channels: {}, autoDelete: {} }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-h-')) });
   ctx.onUserMessage = async () => false;
@@ -100,14 +99,14 @@ test('!help pages: arrows react, only the asker turns pages, wraps around, "!hel
   const member = { id: 'u', permissions: { has: () => true } };
   const guild = { id: 'g', members: { resolve: async () => member } };
   let replyText;
-  const reply = async (t) => { replyText = t; return { id: 'helpmsg', react: async (e) => reacted.push(e) }; };
+  const reply = async (t) => { replyText = txt(t); return { id: 'helpmsg', react: async (e) => reacted.push(e) }; };
   const send = (content) => router.onMessage({ id: 'm', content, guildId: 'g', channelId: 'c', author: { id: 'u', bot: false }, guild, member, reply });
 
   await send('!help');
   assert.deepEqual(reacted, [PREV, NEXT]);
-  const total = Number(replyText.match(/Page \*\*1\/(\d+)\*\*/)[1]);
+  const total = Number(replyText.match(/Page 1\/(\d+)/)[1]);
   assert.ok(total >= 3, 'General, Fun, Moderation');
-  const page = (n) => new RegExp(`Page \\*\\*${n}/${total}\\*\\*`);
+  const page = (n) => new RegExp(`Page ${n}/${total} `);
 
   assert.equal(await ctx.turnHelpPage({ messageId: 'helpmsg', channelId: 'c', userId: 'someone-else', emoji: { name: NEXT } }), false, 'not yours');
   assert.equal(edits.length, 0);
@@ -121,5 +120,6 @@ test('!help pages: arrows react, only the asker turns pages, wraps around, "!hel
   await send('!help 2');
   assert.match(replyText, page(2));
   await send('!help moderation');
-  assert.match(replyText, /^\*\*Moderation\*\*/);
+  assert.match(replyText, /^🛡️ Moderation\n/);
+  assert.match(replyText, /!kick @u/);
 });
