@@ -1,13 +1,13 @@
 {
   "name": "outpost-modbot",
-  "version": "1.0.0",
-  "description": "Moderation bot for Outpost (Fluxer)",
+  "version": "1.2.1",
+  "description": "Outpost Head Bot \u2014 moderation bot for Outpost (Fluxer)",
   "main": "src/index.js",
   "type": "module",
   "private": true,
   "scripts": {
     "start": "node --env-file=.env src/index.js",
-    "test": "node --test test/"
+    "test": "node --test test/*.test.js"
   },
   "engines": {
     "node": ">=22"

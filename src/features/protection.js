@@ -28,7 +28,7 @@ export function setupProtection(ctx) {
 
   client.on(Events.MessageCreate, async (message) => {
     if (!hp.enabled || !message.guildId || message.author.bot) return;
-    if (message.content?.startsWith(`${config.prefix}honeypot`)) return; // staff setting it up
+    if (ctx.parseCommand(message.content)?.name === 'honeypot') return; // staff setting it up
     try {
       const guild = message.guild ?? (await message.resolveGuild());
       if (guild.channels.get(message.channelId)?.name?.toLowerCase() !== hp.channel?.toLowerCase()) return;

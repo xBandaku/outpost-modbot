@@ -60,11 +60,31 @@ A moderation and community bot for Outpost (Fluxer).
     joins, leaves and verifications, each compared with the week before. `!modsummary [days]` shows one any
     time. Change the day/hour in `summary` (`weekday` 0 = Sunday). Counts start from this update.
 17. **Nightly backups**: at 03:00 the bot copies `data/` (cases, warnings, notes, levels, tickets, appeals,
-    stats) to `OneDrive\Backups\outpost-modbot\<date>` and keeps the newest 14. If the PC was off, it catches
-    up when the bot starts. A failure posts an alert in `#logs`. `!backup` makes one right away. To restore:
-    `pm2 stop modbot`, copy a backup's files into `data/`, `pm2 start modbot`. Settings: `backup.dir`
-    (default OneDrive), `hour`, `keep`.
-18. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
+    stats) to `/srv/backups/headbot/<date>` on the VPS and keeps the newest 14. If the bot was
+    down at 03:00, it catches up when it starts. A failure posts an alert in `#logs`. `!backup` makes one right
+    away. To restore: `./stop.sh`, copy a backup's files into `data/`, `./start.sh`. Settings: `backup.dir`, `hour`, `keep`.
+18. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns in Docker.
+19. **API rate limits**: every request to Outpost goes through one queue (`src/ratelimit.js`): requests to the
+    same route wait their turn, the bot stays under 45 requests/second overall, and a 429 is retried after the
+    server's `retry_after` plus a little random jitter (any method, since a 429 means it wasn't processed).
+    Server errors are retried only for reads. Activity-log reads during a burst of leaves share one call.
+    `!apistats` (Manage server) shows how many requests were made, delayed and retried.
+20. **Free game alerts**: when a game goes free to keep, a card goes to `#free-games` with the store, normal
+    price, end date and claim link. Sources (all free, no keys): Epic's promotions feed, GamerPower, GOG's
+    catalog and Steam's store search. Checked every 30 minutes; each game is posted once per server (saved in
+    `data/freegames.json`). Pick another channel with `!set freegames #deals`, ping a role with
+    `!set freegamesping @Deals`, choose stores with `!freegames stores epic steam gog` (also `ubisoft`, `ea`,
+    `amazon`, `itch`, `indiegala`, `other`, or `all`). Off with `!set freegameson off`.
+21. **RSS feeds**: `!rss add <url> [#channel]` posts new items from any RSS/Atom feed (patch notes, Steam news,
+    blogs). Uses ETag/If-Modified-Since, posts each item once, up to 10 feeds per server (`rss.maxFeeds`).
+    Links into the VPS's own network are refused.
+22. **AI chat** (off): with an API key, the bot answers when @mentioned or in channels you pick
+    (`!aichat on`, `!aichat channels #ask-the-bot`). Anthropic or any OpenAI-compatible URL (`aiChat.provider`,
+    `aiChat.baseUrl`, `aiChat.model`). Needs `AI_CHAT_API_KEY` in `.env` and costs money per reply, so there is
+    a 20 s per-person cooldown and a 200 replies/day cap per server. Replies can't ping anyone.
+23. **Slash-style commands**: Outpost has no bot slash commands, so `/rank`, `/freegames` etc. work as
+    another way to type `!rank` (except the app's own `/kick`, `/ban`, `/nick`, `/me`, `/shrug`...).
+    Mistyped commands get a "did you mean"; `!help <command>` explains one command.
 
 Chat logs (edits/deletes) go to `#message-log`; server changes go to `#logs`.
 
@@ -117,6 +137,19 @@ Ban appeals go to the server that banned them.
 | `!verifypanel` | Manage server | post the ✅ verification panel in the current channel |
 | `!backup` | Manage server | back up the bot's data now |
 | `!welcomepreview`, `!reload` | Manage server | preview the welcome card, reload `config.json` |
+| `!help [command]` | everyone | all commands you can use, or details for one |
+| `!freegames` | everyone | games free to keep right now |
+| `!freegames check`, `!freegames stores ...` | Manage server | post new free games now; choose stores |
+| `!rss add <url> [#channel]`, `!rss list`, `!rss remove <id>`, `!rss check` | Manage server | RSS/Atom feeds |
+| `!aichat on\|off\|status`, `!aichat channels #ch` | Manage server | AI chat replies (needs a key) |
+| `!autosetup` | Manage server | suggests settings from your channels, roles and size; applies only after you react ✅ |
+| `!apistats` | Manage server | API request queue and cache stats |
+| `!freegames upcoming`, `!freegames roles` | everyone / Manage server | next Epic freebies; post the per-store ping-role menu (react to get pinged for that store) |
+| `!rss presets`, `!rss preset palworld ark [#ch]`, `!rss steam <game> [#ch]`, `!rss rename <id> <name>` | Manage server | Steam patch-notes feeds in one command |
+| `!status`, `!status add <name> <a2s\|palworld\|tcp\|http> <host:port>`, `!status remove <id>`, `!status panel [#ch]` | everyone / Manage server | game server status; the panel in `#server-status` edits itself every 2 minutes |
+| `!lfg <game> [players] [note]` | everyone | looking-for-group post in the `#looking-for-group` forum, pinging the game's role (10 min cooldown) |
+| `!digest`, `!digest post` | Manage server | preview / post the weekly digest (auto every Sunday 18:00) |
+| `!settingslog [count]` | Manage server | who changed which setting, from where (`!set`, `!autosetup`, dashboard...) |
 
 A moderator can't act on anyone whose highest role is the same as or above their own.
 
@@ -131,6 +164,35 @@ each count with `!punishment <warnings> <timeout|mute|kick|ban|none> [duration]`
 The default is a 1 hour timeout at **3** and a kick at **5**. `!pardon @user [n] reason` removes someone's
 latest warnings. A warning stops counting after **30 days** (`warnings.expireDays`, `0` = never) but stays
 on record: `!warnings` shows it crossed out as expired.
+
+## Web dashboard (1.2.0)
+
+`https://headbot.unknowngamer.dev`: sign in with Outpost (OAuth2: code + PKCE + client secret, scopes
+`identify guilds`). You see every server where you have **Manage Server** (or Administrator/owner) and the bot is
+a member; the bot re-checks that permission itself every minute. Tabs: overview, all `!set` settings (edit and reset),
+free games (stores, ping roles, check now, history with jump links), RSS feeds (add/remove, Steam presets), game
+server status, AI chat, weekly digest, cases, bot logs and the settings audit. Every edit is in the settings audit
+and the mod log as "via dashboard".
+
+* Runs inside the bot (port 8787) with no host port; Nginx Proxy Manager reaches it on its docker network as
+  `outpost-headbot:8787`. Sessions are server-side; the cookie is signed (key in `data/dashboard-secret.key`,
+  never backed up off-site), HttpOnly, Secure, SameSite=Lax; every form has a CSRF token; strict CSP; rate limited
+  (240 requests/min per IP, 40 changes/min per user, 15 sign-ins/10 min per IP, heavy actions 3/min per server).
+* Needs `DASHBOARD_CLIENT_SECRET` in `.env` and the redirect URI `https://headbot.unknowngamer.dev/auth/callback`
+  registered on the bot's application page. Without the secret the page says sign-in isn't set up.
+* `config.json` → `dashboard`: `enabled`, `port`, `publicUrl`, `clientId`.
+
+## Off-VPS backups (1.2.0)
+
+After the nightly local backup, `backup.offsite` (off by default) packs it into `headbot-data-<date>.tar.gz` and
+uploads it, keeping the newest `keep` copies there (only files with that name pattern are ever deleted):
+
+* `"type": "s3"`: any S3-compatible bucket (AWS S3, Cloudflare R2, Backblaze B2, Wasabi, MinIO). Set `endpoint`,
+  `bucket`, `region` (`auto` for R2), `prefix`; keys in `.env` as `S3_ACCESS_KEY_ID` / `S3_SECRET_ACCESS_KEY`.
+* `"type": "rclone"`: any rclone remote. Put `rclone.conf` in `./rclone/` (mounted read-only) and set
+  `"remote": "name:bucket/path"`.
+
+`!backup` also makes the off-site copy and reports where it went; a failed upload is posted to the mod log.
 
 ## Setup
 
@@ -156,38 +218,21 @@ In Test Server:
 4. `#logs` and `#automod-log` are in the private Mod/Admin category. Add a **Bot** override there
    that allows **View channel**, the same way Admin and Moderator have one.
 
-### 3. Run it
+### 3. Run it (Docker on the VPS)
 
-Needs Node.js 22 or newer.
-
-```powershell
-npm install
-copy .env.example .env
-notepad .env
-npm start
-```
-
-In `.env`, replace `paste-your-bot-token-here` with the token. You should see
-`Logged in as <bot name>. Watching 1 server(s).` Type `!help` in Outpost to check.
-
-### 4. Keep it running
-
-The bot runs under **pm2**, using the settings in `ecosystem.config.cjs`. pm2 restarts it if it
-crashes, and a Windows Task Scheduler task called **PM2 Resurrect** runs `pm2 resurrect` 30
-seconds after you log in, so it comes back after a reboot.
+The bot runs as the Docker container `outpost-headbot` in `/path/to/outpost-headbot`.
+`.env` (mode 600) holds `BOT_TOKEN`; `data/` and `config.json` are mounted into the container.
 
 | Task | Command |
 |---|---|
-| Status | `pm2 ls` |
-| Live logs | `pm2 logs modbot` |
-| Restart (after editing `config.json` or `.env`) | `pm2 restart modbot` |
-| Stop | `pm2 stop modbot` |
-| Start from scratch | `pm2 start ecosystem.config.cjs` then `pm2 save` |
+| Start / rebuild after an update | `./start.sh` |
+| Stop | `./stop.sh` |
+| Status | `docker ps --filter name=outpost-headbot` |
+| Live logs | `docker logs -f outpost-headbot` |
+| Restart after editing `config.json` or `.env` | `docker restart outpost-headbot` |
 
-Logs are also written to `logs/out.log` and `logs/error.log`.
-
-The bot only runs while your PC is on and you're logged in. For 24/7 uptime, run it on the same
-server as Outpost instead.
+It restarts by itself after a crash or a reboot (`restart: unless-stopped`).
+To run it without Docker for development: Node 22+, `npm ci`, `node --env-file=.env src/index.js`.
 
 ## Settings (`config.json`)
 
@@ -223,10 +268,27 @@ server as Outpost instead.
 
 Restart the bot after changing settings. Warnings are saved in `data/warnings.json`.
 
+
+More settings added in 1.1:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `rateLimit.globalPerSecond` | 45 | Most API requests per second (Outpost allows 50) |
+| `rateLimit.maxRetries` / `jitterMs` | 4 / 250 | 429 retries, and the random extra wait added to each |
+| `slashCommands` | `true` | Also accept `/command` for bot commands |
+| `commandSuggestions` | `true` | "Did you mean" for mistyped commands |
+| `freeGames.enabled` / `channel` / `stores` | `true` / `free-games` / epic, steam, gog, ubisoft, ea, amazon | Free game alerts |
+| `freeGames.pollMinutes` / `maxPerCheck` | 30 / 5 | How often to check; most cards per server per check |
+| `rss.maxFeeds` / `pollMinutes` / `maxPostsPerPoll` | 10 / 15 / 5 | RSS limits per server |
+| `rss.blockedHosts` | `[]` | Extra hosts feeds may not point at (the Outpost host and private networks are always blocked) |
+| `aiChat.enabled` | `false` | AI chat; turn on per server with `!aichat on` once `AI_CHAT_API_KEY` is set |
+| `aiChat.provider` / `model` / `baseUrl` | `anthropic` / `claude-haiku-5-5` / none | `openai` + `baseUrl` for any OpenAI-compatible API |
+| `aiChat.cooldownSeconds` / `maxRepliesPerDay` | 20 / 200 | Cost and spam limits |
+
 ## Tests
 
-```powershell
-npm test
+```
+npm test        # = node --test test/*.test.js
 ```
 
-Runs the automod rules and the warning store offline, without connecting to Outpost.
+Runs every feature offline against mocks, without connecting to Outpost.

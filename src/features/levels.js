@@ -26,7 +26,7 @@ export function setupLevels(ctx) {
   }
 
   client.on(Events.MessageCreate, async (message) => {
-    if (!message.guildId || message.author.bot || message.content.startsWith(config.prefix)) return;
+    if (!message.guildId || message.author.bot || ctx.isCommand(message.content)) return;
     try {
       const guild = message.guild ?? (await message.resolveGuild());
       const chName = guild.channels.get(message.channelId)?.name;

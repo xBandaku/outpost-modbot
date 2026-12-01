@@ -10,10 +10,22 @@
     "enabled": true,
     "trustedUserIds": [],
     "limits": {
-      "channelDelete": { "count": 3, "seconds": 30 },
-      "roleDelete": { "count": 3, "seconds": 30 },
-      "ban": { "count": 5, "seconds": 60 },
-      "kick": { "count": 5, "seconds": 60 }
+      "channelDelete": {
+        "count": 3,
+        "seconds": 30
+      },
+      "roleDelete": {
+        "count": 3,
+        "seconds": 30
+      },
+      "ban": {
+        "count": 5,
+        "seconds": 60
+      },
+      "kick": {
+        "count": 5,
+        "seconds": 60
+      }
     }
   },
   "roles": {
@@ -39,7 +51,33 @@
     "commandReplySeconds": 10,
     "deleteCommand": true,
     "actionNoticeSeconds": 15,
-    "keep": ["help", "serverinfo", "userinfo", "rank", "leaderboard", "history", "case", "warnings", "schedules", "tempbans", "modsummary", "endpoll", "remind", "reminders", "settings", "set", "setup", "punishment", "punishments", "rolemenu", "ticketpanel", "honeypot", "giveaway", "welcomepreview", "close"]
+    "keep": [
+      "help",
+      "serverinfo",
+      "userinfo",
+      "rank",
+      "leaderboard",
+      "history",
+      "case",
+      "warnings",
+      "schedules",
+      "tempbans",
+      "modsummary",
+      "endpoll",
+      "remind",
+      "reminders",
+      "settings",
+      "set",
+      "setup",
+      "punishment",
+      "punishments",
+      "rolemenu",
+      "ticketpanel",
+      "honeypot",
+      "giveaway",
+      "welcomepreview",
+      "close"
+    ]
   },
   "verification": {
     "enabled": true,
@@ -64,9 +102,19 @@
   },
   "backup": {
     "enabled": true,
-    "dir": null,
+    "dir": "/srv/backups/headbot",
     "hour": 3,
-    "keep": 14
+    "keep": 14,
+    "offsite": {
+      "enabled": false,
+      "type": "s3",
+      "keep": 30,
+      "remote": null,
+      "endpoint": null,
+      "bucket": null,
+      "region": "auto",
+      "prefix": "outpost-headbot/"
+    }
   },
   "polls": {
     "channel": "polls",
@@ -101,13 +149,29 @@
     ],
     "capsPercent": 80,
     "capsMinLength": 15,
-    "bannedWords": ["free nitro", "nitro giveaway", "steam gift", "free robux", "claim your prize", "crypto giveaway", "double your crypto", "airdrop claim", "onlyfans leak", "discord.gift"],
+    "bannedWords": [
+      "free nitro",
+      "nitro giveaway",
+      "steam gift",
+      "free robux",
+      "claim your prize",
+      "crypto giveaway",
+      "double your crypto",
+      "airdrop claim",
+      "onlyfans leak",
+      "discord.gift"
+    ],
     "linkScan": {
       "enabled": true,
       "timeout": true,
       "listUrl": "https://raw.githubusercontent.com/nikolaischunk/discord-phishing-links/main/domain-list.json",
       "blockedDomains": [],
-      "allowedDomains": ["discords.com", "discordbotlist.com", "top.gg", "disboard.org"]
+      "allowedDomains": [
+        "discords.com",
+        "discordbotlist.com",
+        "top.gg",
+        "disboard.org"
+      ]
     },
     "antiEveryone": true,
     "maxLines": 30,
@@ -116,7 +180,7 @@
     "ignoreChannels": []
   },
   "ai": {
-    "enabled": true,
+    "enabled": false,
     "model": "claude-haiku-5-5",
     "reportMinSeverity": "low",
     "minLength": 4,
@@ -151,7 +215,12 @@
     "cooldownMinutes": 5,
     "slowmodeSeconds": 30,
     "slowmodeMinutes": 10,
-    "slowmodeChannels": ["hangout", "memes", "desk-setups", "pet-pics"]
+    "slowmodeChannels": [
+      "hangout",
+      "memes",
+      "desk-setups",
+      "pet-pics"
+    ]
   },
   "altDetection": {
     "enabled": true,
@@ -217,9 +286,27 @@
   "tickets": {
     "enabled": true,
     "categories": [
-      { "emoji": "🚨", "name": "Report", "description": "report a member or something you saw", "pingRole": "Moderator", "intro": "Who are you reporting, and what happened? Screenshots or message links help a lot." },
-      { "emoji": "📝", "name": "Appeal", "description": "appeal a warning, timeout or mute", "pingRole": "Admin", "intro": "Which action are you appealing (case number if you have it), and why should it be changed?" },
-      { "emoji": "❓", "name": "Question", "description": "anything else for the staff team", "pingRole": "Moderator", "intro": "What can we help you with?" }
+      {
+        "emoji": "🚨",
+        "name": "Report",
+        "description": "report a member or something you saw",
+        "pingRole": "Moderator",
+        "intro": "Who are you reporting, and what happened? Screenshots or message links help a lot."
+      },
+      {
+        "emoji": "📝",
+        "name": "Appeal",
+        "description": "appeal a warning, timeout or mute",
+        "pingRole": "Admin",
+        "intro": "Which action are you appealing (case number if you have it), and why should it be changed?"
+      },
+      {
+        "emoji": "❓",
+        "name": "Question",
+        "description": "anything else for the staff team",
+        "pingRole": "Moderator",
+        "intro": "What can we help you with?"
+      }
     ]
   },
   "leveling": {
@@ -240,5 +327,77 @@
         "role": "Trusted"
       }
     ]
+  },
+  "rateLimit": {
+    "globalPerSecond": 45,
+    "maxRetries": 4,
+    "transientRetries": 3,
+    "jitterMs": 250
+  },
+  "slashCommands": true,
+  "commandSuggestions": true,
+  "freeGames": {
+    "enabled": true,
+    "channel": "free-games",
+    "stores": [
+      "epic",
+      "steam",
+      "gog",
+      "ubisoft",
+      "ea",
+      "amazon"
+    ],
+    "pingRole": null,
+    "pollMinutes": 30,
+    "maxPerCheck": 5,
+    "previewUpcoming": true,
+    "storeRoles": {}
+  },
+  "rss": {
+    "enabled": true,
+    "maxFeeds": 10,
+    "pollMinutes": 15,
+    "maxPostsPerPoll": 5,
+    "blockedHosts": []
+  },
+  "aiChat": {
+    "enabled": false,
+    "provider": "anthropic",
+    "model": "claude-haiku-5-5",
+    "baseUrl": null,
+    "channels": [],
+    "respondToMentions": true,
+    "cooldownSeconds": 20,
+    "maxRepliesPerDay": 200,
+    "maxInputLength": 1000,
+    "maxTokens": 400
+  },
+  "digest": {
+    "enabled": true,
+    "weekday": 0,
+    "hour": 18,
+    "channel": null
+  },
+  "lfg": {
+    "enabled": true,
+    "channel": "looking-for-group",
+    "cooldownMinutes": 10,
+    "pingRoles": true
+  },
+  "serverStatus": {
+    "channel": "server-status",
+    "intervalMinutes": 2,
+    "maxServers": 10,
+    "trustedGuilds": [
+      "1577123382955081728"
+    ],
+    "announceChanges": false
+  },
+  "dashboard": {
+    "enabled": true,
+    "port": 8787,
+    "host": "0.0.0.0",
+    "publicUrl": "https://headbot.unknowngamer.dev",
+    "clientId": "1577315444451180544"
   }
 }

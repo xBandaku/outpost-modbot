@@ -153,7 +153,8 @@ export function setupMembers(ctx) {
 
   async function auditSaysRemoved(guild, userId) {
     try {
-      const { entries } = await guild.fetchAuditLogs({ limit: 20 });
+      const load = () => guild.fetchAuditLogs({ limit: 20 });
+      const { entries } = await (ctx.auditCache ? ctx.auditCache.get(`audit:${guild.id}`, load) : load());
       return auditShowsRemoval(entries, userId);
     } catch {
       return false;

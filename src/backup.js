@@ -1,8 +1,8 @@
 // Copies data/ into a dated folder somewhere else (OneDrive by default) and keeps the newest N copies.
 import { cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { basename, join, resolve } from 'node:path';
+import { basename, join, resolve, win32 } from 'node:path';
 
-const SKIP = new Set(['scam-domains.json']);
+const SKIP = new Set(['scam-domains.json', 'dashboard-secret.key']); // the cookie-signing key never leaves the VPS
 
 const NAME_RE = /^\d{4}-\d{2}-\d{2}_\d{4}(-\d+)?$/; // only folders we made are ever deleted
 
@@ -14,7 +14,11 @@ const stamp = (t) => {
 
 /** Where backups go: config value (with %OneDrive% expanded), else OneDrive, else <project>/backups. */
 export function backupDir(configured, { env = process.env, projectRoot } = {}) {
-  if (configured) return resolve(configured.replace(/%(\w+)%/g, (_, k) => env[k] ?? ''));
+  if (configured) {
+    const expanded = configured.replace(/%(\w+)%/g, (_, k) => env[k] ?? '');
+    // A Windows path (C:\\...) is already absolute; resolving it on Linux glued it onto the working folder.
+    return /^[a-zA-Z]:[\\/]/.test(expanded) ? win32.resolve(expanded) : resolve(expanded);
+  }
   if (env.OneDrive) return join(env.OneDrive, 'Backups', 'outpost-modbot');
   return join(projectRoot, 'backups');
 }
@@ -38,7 +42,7 @@ export function runBackup({ dataDir, destDir, keep = 14, now = Date.now() }) {
     }
   };
   walk(target);
-  writeFileSync(join(target, 'BACKUP-INFO.txt'), `Outpost_Guard data backup\nMade: ${new Date(now).toString()}\nFiles: ${files}\nTo restore: stop the bot (pm2 stop modbot), copy these files into the project's data folder, start it again.\n`);
+  writeFileSync(join(target, 'BACKUP-INFO.txt'), `Outpost Head Bot data backup\nMade: ${new Date(now).toString()}\nFiles: ${files}\nTo restore: stop the bot (./stop.sh, or pm2 stop modbot), copy these files into the project's data folder, start it again (./start.sh).\n`);
 
   const ours = readdirSync(destDir).filter((n) => NAME_RE.test(n) && statSync(join(destDir, n)).isDirectory()).sort();
   const removed = ours.slice(0, Math.max(0, ours.length - keep));

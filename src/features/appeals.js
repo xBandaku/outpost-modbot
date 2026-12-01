@@ -110,7 +110,7 @@ export function setupAppeals(ctx) {
 
   // Staff messages in an appeal thread go to the appellant.
   client.on(Events.MessageCreate, async (message) => {
-    if (!message.guildId || message.author.bot || message.content.startsWith(config.prefix) || message.content.startsWith('//')) return;
+    if (!message.guildId || message.author.bot || ctx.isCommand(message.content) || message.content.startsWith('//')) return;
     const found = byThread(message.channelId);
     if (!found) return;
     try {

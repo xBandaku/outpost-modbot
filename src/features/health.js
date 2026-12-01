@@ -42,7 +42,7 @@ export function setupHealth(ctx) {
       await ctx.withGuild(guild, async () => {
         await ctx.log(guild, config.channels.automodLog, ctx.card({
           kind: 'update', title: '🔌 Connection restored',
-          summary: `Outpost_Guard lost its connection for about **${formatDuration(Math.round(ms / 60e3) * 60e3 || 60e3)}**. Automod and logging were paused during that time.`,
+          summary: `Outpost Head Bot lost its connection for about **${formatDuration(Math.round(ms / 60e3) * 60e3 || 60e3)}**. Automod and logging were paused during that time.`,
         }));
       });
     }
@@ -70,8 +70,8 @@ export function setupHealth(ctx) {
       const guild = await loaded(g);
       await ctx.log(guild, config.channels.automodLog, ctx.card({
         kind: 'danger', title: '⚠️ Bot restarted after a crash',
-        summary: `Outpost_Guard stopped unexpectedly${gap ? ` about **${formatDuration(Math.max(60e3, Math.round(gap / 60e3) * 60e3))}** ago` : ''} and has restarted.`,
-        details: ['Messages sent while it was down were not checked by automod or logged.', 'Details are in `logs/error.log` on the computer running the bot.'],
+        summary: `Outpost Head Bot stopped unexpectedly${gap ? ` about **${formatDuration(Math.max(60e3, Math.round(gap / 60e3) * 60e3))}** ago` : ''} and has restarted.`,
+        details: ['Messages sent while it was down were not checked by automod or logged.', 'Details are in the bot log (`docker logs outpost-headbot` on the server).'],
       }));
     }
   });
@@ -79,6 +79,8 @@ export function setupHealth(ctx) {
   // ---------- clean shutdown (pm2 restart/stop sends SIGINT) ----------
   async function shutdown(signal) {
     console.log(`Shutting down (${signal})...`);
+    // Save what is only in memory (stats counters, levels, feed state) before exiting.
+    for (const fn of ctx.shutdownHooks ?? []) { try { await fn(); } catch (err) { console.warn(`[shutdown] ${err.message}`); } }
     state.data.cleanExit = true;
     state.save();
     await client.destroy?.().catch(() => {});

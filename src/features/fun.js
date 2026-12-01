@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Events } from '@fluxerjs/core';
 import { JsonFile } from '../jsonfile.js';
 import { GiveawayStore, pickWinners } from '../giveaway.js';
-import { parseDuration, formatDuration } from '../automod.js';
+import { parseDuration, formatDuration, formatRemaining } from '../automod.js';
 import { accountAgeDays, formatAge } from '../raid.js';
 
 export function setupFun(ctx) {
@@ -56,12 +56,23 @@ export function setupFun(ctx) {
   const star = ctx.live(() => config.starboard ?? {});
   if (star?.enabled) {
     const posted = new JsonFile(join(ctx.dataDir, 'starboard.json'), {}); // original message id -> starboard message id
+    const starLocks = new Map(); // message id -> tail of its queue
 
     client.on(Events.MessageReactionAdd, async (p) => {
       if (p.emoji.name !== star.emoji || !p.reaction?.guildId) return;
       const guild = client.guilds.get(p.reaction.guildId);
       const board = guild && ctx.findChannel(guild, star.channel);
       if (!board || p.channelId === board.id) return;
+      // One star at a time per message: two quick stars used to both see "not posted yet" and post twice.
+      const prev = starLocks.get(p.messageId) ?? Promise.resolve();
+      const run = prev.then(() => starOne(p, guild, board));
+      const tail = run.catch(() => {});
+      starLocks.set(p.messageId, tail);
+      tail.then(() => { if (starLocks.get(p.messageId) === tail) starLocks.delete(p.messageId); });
+      await run;
+    });
+
+    async function starOne(p, guild, board) {
       try {
         const msg = p.message ?? (await p.reaction.fetchMessage());
         if (msg.author.bot || p.reaction.count < star.threshold) return;
@@ -85,7 +96,7 @@ export function setupFun(ctx) {
       } catch (err) {
         console.warn(`[starboard] ${err.message}`);
       }
-    });
+    }
   }
 
   // ---------- giveaways ----------
@@ -97,14 +108,18 @@ export function setupFun(ctx) {
   function giveawayEmbed(g, { ended = false, winners = [] } = {}) {
     const lines = ended
       ? [`**Winner${winners.length === 1 ? '' : 's'}:** ${winners.length ? winners.map((u) => `<@${u.id}>`).join(', ') : 'nobody entered 😢'}`]
-      : [`React with ${GIFT} to enter!`, `**Winners:** ${g.winnerCount}`, `**Ends:** in ${formatDuration(Math.max(g.endAt - Date.now(), 1000))}`];
+      : [`React with ${GIFT} to enter!`, `**Winners:** ${g.winnerCount}`, `**Ends:** in ${formatRemaining(Math.max(g.endAt - Date.now(), 1000))}`];
     return ctx.embed(ended ? 'info' : 'fun', `${GIFT} ${g.prize}`, []).setDescription(`${lines.join('\n')}\nHosted by <@${g.hostId}>`);
   }
 
   async function finish(g, { reroll = false } = {}) {
     clearTimeout(timers.get(g.messageId));
     const msg = await client.channels.fetchMessage(g.channelId, g.messageId).catch(() => null);
-    if (!msg) return null;
+    if (!msg) {
+      // The giveaway message was deleted: stop it, or it is retried after every restart forever.
+      if (!g.ended) giveaways.markEnded(g.messageId, []);
+      return null;
+    }
     const users = [];
     let after;
     do {
@@ -112,7 +127,10 @@ export function setupFun(ctx) {
       users.push(...page.users);
       after = page.hasMore ? page.nextAfter : null;
     } while (after);
-    const winners = pickWinners(users, g.winnerCount);
+    // A reroll picks someone new: everyone who already won this giveaway is left out.
+    const already = new Set(reroll ? [...(g.pastWinnerIds ?? []), ...(g.winnerIds ?? [])] : []);
+    if (reroll) g.pastWinnerIds = [...already];
+    const winners = pickWinners(users.filter((u) => !already.has(u.id)), g.winnerCount);
     giveaways.markEnded(g.messageId, winners.map((u) => u.id));
     await msg.edit({ embeds: [giveawayEmbed(g, { ended: true, winners })] }).catch(() => {});
     const text = winners.length
@@ -122,6 +140,9 @@ export function setupFun(ctx) {
     return winners;
   }
 
+  /** The giveaway, if it belongs to this server (older ones are matched by channel). */
+  const here = (g, guild) => (g && (g.guildId ? g.guildId === guild.id : !!guild.channels.get(g.channelId)) ? g : null);
+
   function schedule(g) {
     const delay = Math.min(Math.max(g.endAt - Date.now(), 0), 2 ** 31 - 1);
     timers.set(g.messageId, setTimeout(() => {
@@ -129,6 +150,7 @@ export function setupFun(ctx) {
       if (Date.now() < g.endAt) return schedule(g);
       finish(g).catch((e) => console.warn(`[giveaway] ${e.message}`));
     }, delay));
+    timers.get(g.messageId).unref?.();
   }
 
   ctx.command({
@@ -140,7 +162,7 @@ export function setupFun(ctx) {
       if (!ms || !Number.isInteger(winnerCount) || winnerCount < 1 || winnerCount > 20 || !prize) {
         return message.reply(`Usage: \`${config.prefix}giveaway 1h 1 Steam key\` (duration, number of winners 1-20, prize)`);
       }
-      const g = { channelId: message.channelId, hostId: message.author.id, prize, winnerCount, endAt: Date.now() + ms, ended: false };
+      const g = { guildId: message.guildId, channelId: message.channelId, hostId: message.author.id, prize, winnerCount, endAt: Date.now() + ms, ended: false };
       const sent = await client.channels.send(message.channelId, { embeds: [giveawayEmbed(g)] });
       await sent.react(GIFT).catch(() => {});
       g.messageId = sent.id;
@@ -153,8 +175,8 @@ export function setupFun(ctx) {
 
   ctx.command({
     name: 'gend', category: FUN, perm: P.ManageMessages, usage: 'gend messageID', description: 'end a giveaway now',
-    run: async ({ message, args }) => {
-      const g = giveaways.get(args[0]);
+    run: async ({ message, guild, args }) => {
+      const g = here(giveaways.get(args[0]), guild);
       if (!g || g.ended) return message.reply('No running giveaway with that message ID.');
       await finish(g);
     },
@@ -162,8 +184,8 @@ export function setupFun(ctx) {
 
   ctx.command({
     name: 'greroll', category: FUN, perm: P.ManageMessages, usage: 'greroll messageID', description: 'pick new winners for an ended giveaway',
-    run: async ({ message, args }) => {
-      const g = giveaways.get(args[0]);
+    run: async ({ message, guild, args }) => {
+      const g = here(giveaways.get(args[0]), guild);
       if (!g || !g.ended) return message.reply('No ended giveaway with that message ID.');
       await finish(g, { reroll: true });
     },

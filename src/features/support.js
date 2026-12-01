@@ -16,6 +16,7 @@ export function setupSupport(ctx) {
   const key = (kind, userId) => `${kind}:${userId}`;
   const byThread = (threadId) => Object.entries(open.data.threads).find(([, t]) => t.threadId === threadId);
   const opening = new Map(); // userId -> Promise<threadId>, so two quick DMs don't open two threads
+  const ticketOpening = new Set(); // userIds whose ticket is being created right now
   const staffPing = (guild) => {
     const role = ctx.findRole(guild, config.modmail?.pingRole ?? 'Moderator');
     return role ? `<@&${role.id}>` : undefined;
@@ -116,7 +117,7 @@ export function setupSupport(ctx) {
 
   // Staff replies inside a modmail thread are relayed to the member.
   client.on(Events.MessageCreate, async (message) => {
-    if (!message.guildId || message.author.bot || message.content.startsWith(config.prefix)) return;
+    if (!message.guildId || message.author.bot || ctx.isCommand(message.content)) return;
     const found = byThread(message.channelId);
     if (!found || found[1].kind !== 'modmail') return;
     if (message.content.startsWith('//')) return; // internal staff note
@@ -203,6 +204,9 @@ export function setupSupport(ctx) {
       await user.send(`You already have an open ticket: ${ctx.appUrl}/channels/${guild.id}/${existing.threadId}`).catch(() => {});
       return;
     }
+    // Two quick reactions used to both pass the check above and open two tickets.
+    if (ticketOpening.has(user.id)) return;
+    ticketOpening.add(user.id);
     try {
       // Each step names itself in the error, so a permission problem says exactly what to fix.
       const step = (label, promise) => promise.catch((err) => { throw new Error(`${label}: ${err.message}`); });
@@ -243,6 +247,8 @@ export function setupSupport(ctx) {
     } catch (err) {
       console.warn(`[tickets] ${err.message}`);
       await user.send("Sorry, I couldn't open a ticket right now. Please DM me instead and I'll pass it to staff.").catch(() => {});
+    } finally {
+      ticketOpening.delete(user.id);
     }
   });
 

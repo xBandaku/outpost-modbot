@@ -64,6 +64,7 @@ export function isMostlyCaps(content, percent, minLength) {
 const LOOKALIKES = {
   а: 'a', в: 'b', е: 'e', ё: 'e', к: 'k', м: 'm', н: 'h', о: 'o', р: 'p', с: 'c', т: 't', у: 'y', х: 'x', і: 'i', ј: 'j', ѕ: 's', ь: 'b',
   α: 'a', β: 'b', ε: 'e', ι: 'i', κ: 'k', ν: 'v', ο: 'o', ρ: 'p', τ: 't', υ: 'u', χ: 'x',
+  օ: 'o', ս: 'u', հ: 'h', ԁ: 'd', ɡ: 'g', ӏ: 'l', // Armenian / other lookalikes
   0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's', // not "!" or "|": they're usually punctuation ("SCAM!")
 };
 
@@ -164,4 +165,18 @@ export function formatDuration(ms) {
     if (ms % size === 0 && ms >= size) return `${ms / size}${label}`;
   }
   return `${Math.round(ms / 1000)}s`;
+}
+
+/**
+ * A time left/ago in readable parts ("6d 23h", "2h 5m", "45s"). formatDuration is for durations people
+ * typed (exact units); for leftovers like 604,123 s it printed "604123s".
+ */
+export function formatRemaining(ms) {
+  let s = Math.max(0, Math.round(ms / 1000));
+  if (s < 60) return `${s}s`;
+  const parts = [];
+  for (const [label, size] of [['d', 86400], ['h', 3600], ['m', 60]]) {
+    if (s >= size) { parts.push(`${Math.floor(s / size)}${label}`); s %= size; }
+  }
+  return parts.slice(0, 2).join(' ');
 }

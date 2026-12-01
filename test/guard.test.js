@@ -65,7 +65,7 @@ test('raid mode slows channels, remembers old values, and puts them back', async
   const line = await w.ctx.startRaidMode(w.guild);
   assert.match(line, /Raid mode on.*30s slowmode/);
   assert.deepEqual(w.edits, [['h', 30], ['m', 30]], 'missing channels are skipped');
-  const saved = JSON.parse(readFileSync(join(w.dataDir, 'guard.json'), 'utf8')).raidMode;
+  const saved = JSON.parse(readFileSync(join(w.dataDir, 'guard.json'), 'utf8')).raidModes.g;
   assert.deepEqual(saved.previous, { h: 0, m: 5 });
   assert.match(await w.ctx.startRaidMode(w.guild), /extended/, 'a second raid extends instead of overwriting old values');
   assert.equal(await w.ctx.endRaidMode('test'), true);
@@ -77,4 +77,33 @@ test('raid mode with no channels configured does nothing', async () => {
   const w = world({ cfg: { slowmodeChannels: [] } });
   assert.equal(await w.ctx.startRaidMode(w.guild), null);
   assert.deepEqual(w.edits, []);
+});
+
+test('raid mode is per server: a raid in a second server is not merged into the first (bug fix)', async () => {
+  const w = world();
+  const chans2 = [{ id: 'h2', name: 'hangout', rateLimitPerUser: 0 }];
+  const edits2 = [];
+  const guild2 = { id: 'g2', channels: { find: (fn) => chans2.find(fn), get: (id) => {
+    const c = chans2.find((x) => x.id === id);
+    return c && { ...c, edit: async (o) => { edits2.push([id, o.rateLimitPerUser]); c.rateLimitPerUser = o.rateLimitPerUser; } };
+  } } };
+  w.ctx.client.guilds.set('g2', guild2);
+  assert.match(await w.ctx.startRaidMode(w.guild), /Raid mode on/);
+  assert.match(await w.ctx.startRaidMode(guild2), /Raid mode on/, 'second server gets its own raid mode, not "extended"');
+  assert.deepEqual(edits2, [['h2', 30]]);
+  assert.equal(await w.ctx.endRaidMode('x', 'g2'), true);
+  assert.deepEqual(edits2, [['h2', 30], ['h2', 0]]);
+  const saved = JSON.parse(readFileSync(join(w.dataDir, 'guard.json'), 'utf8')).raidModes;
+  assert.ok(saved.g && !saved.g2, 'ending one server leaves the other running');
+});
+
+test('raid mode: an old single raidMode record is migrated on start', async () => {
+  const { writeFileSync } = await import('node:fs');
+  const dataDir = mkdtempSync(join(tmpdir(), 'modbot-'));
+  writeFileSync(join(dataDir, 'guard.json'), JSON.stringify({ banned: [], raidMode: { guildId: 'g', until: Date.now() + 60e3, previous: { h: 0 } } }));
+  const ctx = createContext({ client: { on() {}, guilds: new Map(), user: { id: 'bot' } }, config: { prefix: '!', roles: { exempt: [] }, channels: {}, raid: {} }, dataDir });
+  setupGuard(ctx);
+  const saved = JSON.parse(readFileSync(join(dataDir, 'guard.json'), 'utf8'));
+  assert.equal(saved.raidMode, null);
+  assert.deepEqual(saved.raidModes.g.previous, { h: 0 });
 });

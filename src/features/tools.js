@@ -14,7 +14,10 @@ export function setupTools(ctx, { configPath }) {
 
   async function targetChannel(message, args) {
     const id = channelArg(args[0]) ?? message.channelId;
-    return client.channels.resolve(id).catch(() => null);
+    const channel = await client.channels.resolve(id).catch(() => null);
+    // A <#id> from another server must not be lockable from here.
+    const gid = channel?.guildId ?? channel?.guild?.id;
+    return channel && (!gid || !message.guildId || gid === message.guildId) ? channel : null;
   }
 
   ctx.command({

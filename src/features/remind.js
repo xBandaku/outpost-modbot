@@ -3,7 +3,7 @@
 import { join } from 'node:path';
 import { Events } from '@fluxerjs/core';
 import { JsonFile } from '../jsonfile.js';
-import { parseDuration, formatDuration } from '../automod.js';
+import { parseDuration, formatDuration, formatRemaining } from '../automod.js';
 
 const MAX_MS = 365 * 864e5;
 const MAX_PER_PERSON = 10;
@@ -26,7 +26,7 @@ export function setupReminders(ctx) {
 
   async function deliver(r) {
     remove(r.id);
-    const ago = formatDuration(Math.max(1000, Date.now() - r.createdAt));
+    const ago = formatRemaining(Math.max(1000, Date.now() - r.createdAt));
     const text = `⏰ <@${r.userId}> reminder from ${ago} ago: ${defuse(r.text)}${r.messageUrl ? `\n${r.messageUrl}` : ''}`;
     const sent = await client.channels.send(r.channelId, text).catch(() => null);
     if (sent) return;
@@ -74,7 +74,7 @@ export function setupReminders(ctx) {
     run: async ({ message, moderator }) => {
       const list = mine(moderator.id);
       if (!list.length) return message.reply('You have no reminders.');
-      await message.reply(`**Your reminders:**\n${list.map((r) => `\`#${r.id}\` ${when(r.at)} (in ${formatDuration(Math.max(0, r.at - Date.now()))}): ${defuse(r.text).slice(0, 100)}`).join('\n')}`);
+      await message.reply(`**Your reminders:**\n${list.map((r) => `\`#${r.id}\` ${when(r.at)} (in ${formatRemaining(r.at - Date.now())}): ${defuse(r.text).slice(0, 100)}`).join('\n')}`);
     },
   });
 

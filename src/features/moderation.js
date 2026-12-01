@@ -1,7 +1,7 @@
 // Moderation: staff commands, numbered cases, mutes, automod (new + edited messages) and AI review.
 import { join } from 'node:path';
 import { Events } from '@fluxerjs/core';
-import { SpamTracker, checkMessage, parseDuration, formatDuration } from '../automod.js';
+import { SpamTracker, checkMessage, parseDuration, formatDuration, formatRemaining } from '../automod.js';
 import { WarningStore } from '../store.js';
 import { CaseStore, CASE_ICONS, formatHistory } from '../cases.js';
 import { JsonFile } from '../jsonfile.js';
@@ -41,7 +41,7 @@ export function setupModeration(ctx) {
     const uid = target?.id ?? userId;
     const c = cases.add(guild.id, { userId: uid, type, moderatorId: moderator?.id ?? client.user.id, reason, duration });
     const [kind, verb] = CASE_STYLE[type] ?? ['mod', type];
-    const by = moderator ? `<@${moderator.id}>` : 'Outpost_Guard automatically';
+    const by = moderator ? `<@${moderator.id}>` : 'Outpost Head Bot automatically';
     await ctx.log(guild, config.channels.modLog, ctx.card({
       kind,
       title: `${CASE_ICONS[type] ?? '📝'} ${title} · Case #${c.id}`,
@@ -210,7 +210,7 @@ export function setupModeration(ctx) {
         // Some servers keep the timeout across a rejoin by themselves; only re-apply if it's gone.
         if (left > 5000 && untilMs(member.communicationDisabledUntil) < timeoutEnd - 5000) {
           await member.timeout(left, 'Rejoined during a timeout');
-          restored.push(`🔇 **Timeout** for the remaining ${formatDuration(left)}`);
+          restored.push(`🔇 **Timeout** for the remaining ${formatRemaining(left)}`);
         }
       }
     } catch (err) {
@@ -441,7 +441,7 @@ export function setupModeration(ctx) {
       const list = Object.entries(tempbans.data).filter(([k]) => k.startsWith(`${guild.id}:`)).sort((a, b) => a[1] - b[1]);
       if (!list.length) return message.reply('No temporary bans running.');
       const when = (t) => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
-      await message.reply(`**${list.length} temporary ban(s):**\n${list.map(([k, t]) => `<@${k.split(':')[1]}> until ${when(t)} (${formatDuration(Math.max(0, t - Date.now()))} left)`).join('\n')}`);
+      await message.reply(`**${list.length} temporary ban(s):**\n${list.map(([k, t]) => `<@${k.split(':')[1]}> until ${when(t)} (${formatRemaining(t - Date.now())} left)`).join('\n')}`);
     },
   });
 
@@ -466,8 +466,14 @@ export function setupModeration(ctx) {
       ctx.markBotDeleted(message.id);
       await message.delete().catch(() => {});
       ctx.purging = channel.id; // the bulk-delete event for this channel is skipped by the message logger
-      const deleted = await channel.bulkDelete(count);
-      setTimeout(() => { if (ctx.purging === channel.id) ctx.purging = null; }, 10e3).unref();
+      let deleted;
+      try {
+        deleted = await channel.bulkDelete(count);
+      } finally {
+        // Cleared even when the delete fails; before, a failed purge left the flag set and that
+        // channel's bulk deletes were never logged again.
+        setTimeout(() => { if (ctx.purging === channel.id) ctx.purging = null; }, 10e3).unref();
+      }
       const note = await client.channels.send(channel.id, `🧹 Deleted ${deleted.length} message(s).`);
       setTimeout(() => note.delete().catch(() => {}), 5000);
       await ctx.log(guild, config.channels.modLog, ctx.card({
@@ -532,7 +538,7 @@ export function setupModeration(ctx) {
       if (parsed.step.action === 'none') delete ladder[parsed.count];
       else ladder[parsed.count] = parsed.step;
       if (!ctx.settings) return message.reply('Per-server settings are not available.');
-      ctx.settings.set(guild.id, 'warnings.punishments', ladder);
+      ctx.settings.set(guild.id, 'warnings.punishments', ladder, { by: message.author?.id, source: '!punishment' });
       await message.reply(`✅ Updated. **Punishments in ${guild.name}:**\n${describeLadder(ladder).join('\n')}\n\nWarnings older than ${config.warnings.expireDays || '∞'} days don't count.`);
     },
   });
@@ -641,7 +647,7 @@ export function setupModeration(ctx) {
 
   ctx.onUserMessage = async (message, guild, author) => {
     if (await runAutomod(message, guild, author)) return true; // handled; stop here
-    if (ai && !ctx.isExempt(author) && !message.content.startsWith(config.prefix)) {
+    if (ai && !ctx.isExempt(author) && !ctx.isCommand(message.content)) {
       aiReview(message, guild, author).catch((e) => console.warn('[ai]', e.message));
     }
     return false;

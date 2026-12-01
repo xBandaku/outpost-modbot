@@ -12,6 +12,7 @@ export function setupSummary(ctx) {
   ctx.stats = stats;
   ctx.stat = (name, n = 1) => stats.bump(name, n);
   setInterval(() => stats.flush(), 60e3).unref();
+  ctx.onShutdown?.(() => stats.flush());
 
   function summaryCard(guild, from, to) {
     const days = Math.round((to - from) / DAY);

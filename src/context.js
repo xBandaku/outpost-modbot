@@ -1,5 +1,6 @@
 // Shared helpers every feature uses: lookups, logging, permission checks, and the command registry.
 import { EmbedBuilder, PermissionFlags } from '@fluxerjs/core';
+import { parseInvocation } from './commands.js';
 import { KIND_COLORS } from './logstyle.js';
 
 const COLORS = {
@@ -32,6 +33,17 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
      * finishes loading, its cache entry is replaced, and a Map revisits re-added keys, so it'd be seen twice.
      */
     guildList: () => [...new Map([...client.guilds.values()].map((g) => [g.id, g])).values()],
+
+    /** The server a channel (or thread) belongs to, from the cache. */
+    guildOfChannel(channelId) {
+      const ch = client.channels?.get?.(channelId);
+      const gid = ch?.guildId ?? ch?.guild?.id;
+      return (gid && client.guilds?.get?.(gid)) || ctx.guildList().find((g) => g.channels?.get?.(channelId)) || null;
+    },
+
+    /** Things to save before the process exits (health.js runs them on SIGTERM/SIGINT). */
+    shutdownHooks: [],
+    onShutdown(fn) { ctx.shutdownHooks.push(fn); },
 
     findRole: (guild, name) => guild.roles.find((r) => r.name.toLowerCase() === name.toLowerCase()),
     findChannel: (guild, name) => guild.channels.find((c) => c.name?.toLowerCase() === name.toLowerCase()),
@@ -162,6 +174,15 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
      */
     command(def) {
       commands.set(def.name, { category: 'General', needsMember: false, perm: null, ...def });
+    },
+
+    /** Reads "!name args" (or "/name args" for a real bot command) out of a message, or null. */
+    parseCommand(content) {
+      return parseInvocation(content, { prefix: config.prefix, slash: config.slashCommands !== false, has: (n) => commands.has(n) });
+    },
+    /** True if the message is meant for the bot (so XP, ticket relays, appeals... skip it). */
+    isCommand(content) {
+      return (content ?? '').startsWith(config.prefix) || !!ctx.parseCommand(content);
     },
 
     // Messages the bot deletes itself (automod, purge), so the message logger doesn't log them twice.

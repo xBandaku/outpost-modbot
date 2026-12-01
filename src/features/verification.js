@@ -56,7 +56,8 @@ export function setupVerification(ctx) {
   client.on(Events.MessageReactionAdd, async (p) => {
     if (!v.enabled || p.userId === client.user.id || strip(p.emoji?.name) !== strip(EMOJI)) return;
     if (!store.data.panels.includes(p.messageId)) return;
-    const guild = client.guilds.get(p.reaction?.guildId) ?? ctx.guildList()[0];
+    // Fall back to the server that owns the panel's channel (never just "the first server": wrong with several).
+    const guild = client.guilds.get(p.reaction?.guildId) ?? ctx.guildOfChannel(p.channelId);
     if (!guild) return;
     // Take the reaction off so the panel stays clean and anyone kicked can verify again later.
     const panel = await client.channels.fetchMessage(p.channelId, p.messageId).catch(() => null);

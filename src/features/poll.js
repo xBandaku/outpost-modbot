@@ -103,7 +103,7 @@ export function setupPolls(ctx) {
     run: async ({ message, guild, args }) => {
       const open = Object.entries(store.data.polls).filter(([, p]) => p.guildId === guild.id && !p.ended);
       const id = args[0] ?? open.at(-1)?.[0];
-      if (!id || !store.data.polls[id] || store.data.polls[id].ended) return message.reply('No running poll with that message ID.');
+      if (!id || !store.data.polls[id] || store.data.polls[id].ended || store.data.polls[id].guildId !== guild.id) return message.reply('No running poll with that message ID.');
       const results = await endPoll(id);
       await message.reply(results ? `📊 Poll ended with ${results.total} vote(s).` : 'Ended it, but the poll message is gone, so there are no results to show.');
     },

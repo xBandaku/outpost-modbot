@@ -1,4 +1,4 @@
-// Outpost_Guard: starts the client, loads each feature, and routes commands.
+// Outpost Head Bot: starts the client, loads each feature, and routes commands.
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -6,6 +6,19 @@ import { Client, Events } from '@fluxerjs/core';
 import { createContext } from './context.js';
 import { Settings, guildIdOf } from './settings.js';
 import { RecentRemovals } from './removals.js';
+import { RateLimitQueue, TtlCache } from './ratelimit.js';
+import { setupDiagnostics } from './features/diagnostics.js';
+import { setupFreeGames } from './features/freegames.js';
+import { setupRss } from './features/rss.js';
+import { setupAiChat } from './features/aichat.js';
+import { setupAutoSetup } from './features/autosetup.js';
+import { setupSettingsAudit } from './features/settingsaudit.js';
+import { setupDigest } from './features/digest.js';
+import { setupLfg } from './features/lfg.js';
+import { setupServerStatus } from './features/serverstatus.js';
+import { setupLogbook } from './features/logbook.js';
+import { setupDashboard } from './features/dashboard.js';
+import { setupRouter } from './router.js';
 import { setupModeration } from './features/moderation.js';
 import { setupMembers } from './features/members.js';
 import { setupLogging } from './features/logging.js';
@@ -46,6 +59,10 @@ if (!TOKEN) {
 // Keeping recent messages in memory lets the message logger show the text of deleted messages.
 const client = await Client.fromDiscovery(OUTPOST_URL, { cache: { messages: config.logging?.cachedMessagesPerChannel ?? 200 } });
 
+// Every API call goes through one queue: per-bucket ordering, global pacing, 429 retries with jitter.
+const apiQueue = new RateLimitQueue(config.rateLimit ?? {});
+apiQueue.install(client.rest);
+
 // Every event handler runs "inside" the server the event came from, so `config` reads give that
 // server's settings. Events with no server (DMs, ready) see the defaults.
 const on = client.on.bind(client);
@@ -53,11 +70,15 @@ client.on = (event, handler) => on(event, (...args) => settings.run(guildIdOf(ar
 
 const ctx = createContext({ client, config, dataDir: join(ROOT, 'data'), appUrl: OUTPOST_URL.replace(/\/$/, '') });
 ctx.settings = settings;
+setupLogbook(ctx); // keeps the log-channel cards for the dashboard
 /** Runs fn with a given server's settings in effect (for timers and loops outside events). */
 ctx.withGuild = (guildOrId, fn) => settings.run(typeof guildOrId === 'string' ? guildOrId : guildOrId?.id, fn);
 ctx.removals = new RecentRemovals();
+ctx.api = apiQueue;
+ctx.auditCache = new TtlCache({ ttlMs: 3000 }); // several leaves/kicks at once share one activity-log read
 
 setupSummary(ctx); // first, so ctx.stat exists for everything else
+setupSettingsAudit(ctx); // records every settings change
 setupModeration(ctx);
 setupMembers(ctx);
 setupLogging(ctx);
@@ -72,100 +93,28 @@ setupProtection(ctx); // honeypot + anti-nuke
 setupLogActions(ctx); // reaction controls on log cards
 setupVerification(ctx); // ✅ gate before the Member role
 setupReport(ctx); // !report to staff
-setupBackup(ctx, { projectRoot: ROOT }); // nightly copy of data/ to OneDrive
+setupBackup(ctx, { projectRoot: ROOT }); // nightly copy of data/ to backup.dir
 setupPolls(ctx); // !poll in #polls
 setupGuard(ctx); // alt detection + raid mode slowmode
 setupReminders(ctx); // !remind for staff
 setupSelfCheck(ctx); // warns in #automod-log if the bot can't post where it needs to
 setupServerSettings(ctx); // !settings / !set per server
 setupWizard(ctx); // !setup creates what a server is missing
+setupDiagnostics(ctx); // !apistats
+setupFreeGames(ctx); // free game alerts in #free-games
+setupRss(ctx); // !rss feeds
+setupAiChat(ctx); // AI chat replies (off by default, needs a key)
+setupAutoSetup(ctx); // !autosetup suggests settings, applies on ✅
+setupDigest(ctx); // weekly free games + feeds digest
+setupLfg(ctx); // !lfg posts in the looking-for-group forum
+setupServerStatus(ctx); // self-updating game server status panel
+try { setupDashboard(ctx); } catch (err) { console.warn(`[dashboard] not started: ${err.message}`); } // web dashboard (OAuth2 sign-in with Outpost)
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
-// ---------- !help, built from every registered command ----------
+// ---------- message routing and !help (src/router.js) ----------
 
-ctx.command({
-  name: 'help', usage: 'help', description: 'this list',
-  run: async ({ message, moderator }) => {
-    const byCategory = new Map();
-    for (const c of ctx.commands.values()) {
-      if (c.perm && !moderator.permissions.has(c.perm)) continue; // only show what this person can use
-      if (!byCategory.has(c.category)) byCategory.set(c.category, []);
-      byCategory.get(c.category).push(`\`${config.prefix}${c.usage}\` ${c.description}`);
-    }
-    const order = ['General', 'Fun', 'Moderation', 'Setup'];
-    const sections = [...byCategory.entries()]
-      .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
-      .map(([cat, lines]) => `**${cat}**\n${lines.join('\n')}`);
-    // Outpost caps a message at 4,000 characters; send the list in chunks so new commands can't break it.
-    const chunks = [''];
-    for (const section of sections) {
-      if (chunks.at(-1).length + section.length + 2 > 1900) chunks.push('');
-      chunks[chunks.length - 1] += (chunks.at(-1) ? '\n\n' : '') + section;
-    }
-    await message.reply(chunks[0]);
-    for (const extra of chunks.slice(1)) await client.channels.send(message.channelId, extra);
-  },
-});
-
-// ---------- message routing ----------
-
-async function handleCommand(message, guild, author) {
-  const [name, ...args] = message.content.slice(config.prefix.length).trim().split(/\s+/);
-  const command = ctx.commands.get(name?.toLowerCase());
-  if (!command) return;
-
-  // Auto-delete: the bot's replies to this command (and the command itself) vanish after N seconds,
-  // except for commands whose output people want to keep reading (see autoDelete.keep).
-  const ad = config.autoDelete ?? {};
-  const secs = (ad.commandReplySeconds ?? 0) > 0 && !(ad.keep ?? []).includes(command.name) ? ad.commandReplySeconds : 0;
-  // Replies quote the command message. If that message is already gone (deleted by someone, or by
-  // a ban's message clean-up), quoting it fails; post a normal message instead so the result still shows.
-  const original = message.reply.bind(message);
-  message.reply = async (...a) => {
-    let sent;
-    try {
-      sent = await original(...a);
-    } catch (err) {
-      if (err?.code !== 'UNKNOWN_MESSAGE' && err?.statusCode !== 404) throw err;
-      sent = await client.channels.send(message.channelId, a[0]);
-    }
-    ctx.autoDelete(sent, secs);
-    return sent;
-  };
-  if (secs > 0 && ad.deleteCommand) ctx.autoDelete(message, secs);
-  if (command.perm && !author.permissions.has(command.perm)) {
-    return message.reply("You don't have permission to use that command.");
-  }
-
-  let target = null;
-  if (command.needsMember) {
-    const id = ctx.targetId(message, args[0]);
-    if (!id) return message.reply(`Usage: \`${config.prefix}${command.usage}\``);
-    target = await guild.members.resolve(id).catch(() => null);
-    if (!target) return message.reply("That user isn't in this server.");
-  }
-
-  try {
-    await command.run({ message, guild, args, target, moderator: author, reason: args.slice(1).join(' ') || 'No reason given' });
-  } catch (err) {
-    console.error(`[command ${name}]`, err);
-    await message.reply(`Something went wrong: ${err.message}`).catch(() => {});
-  }
-}
-
-client.on(Events.MessageCreate, async (message) => {
-  if (message.author.bot) return;
-  if (!message.guildId) return ctx.onDirectMessage?.(message); // DMs go to modmail
-  try {
-    const guild = message.guild ?? (await message.resolveGuild());
-    if (!guild) return;
-    const author = message.member ?? (await guild.members.resolve(message.author.id));
-    if (await ctx.onUserMessage(message, guild, author)) return; // automod removed it
-    if (message.content.startsWith(config.prefix)) await handleCommand(message, guild, author);
-  } catch (err) {
-    console.error('[messageCreate]', err);
-  }
-});
+const router = setupRouter(ctx);
+client.on(Events.MessageCreate, router.onMessage);
 
 client.on(Events.Ready, async () => {
   console.log(`Logged in as ${client.user.username}. Watching ${client.guilds.size} server(s). ${ctx.commands.size} commands loaded.`);

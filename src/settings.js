@@ -48,16 +48,30 @@ export class Settings {
 
   overrides(guildId) { return { ...(this.file.data[guildId] ?? {}) }; }
 
-  set(guildId, path, value) {
+  /** meta: { by: userId, source: '!set' | '!autosetup' | 'dashboard' | ... } for the audit log. */
+  set(guildId, path, value, meta = {}) {
+    const old = getPath(this.for(guildId), path);
     (this.file.data[guildId] ??= {})[path] = value;
     this.file.save();
     this.cache.delete(guildId);
+    this.#changed({ guildId, path, old, value, reset: false, ...meta });
   }
 
-  reset(guildId, path) {
+  reset(guildId, path, meta = {}) {
+    const old = getPath(this.for(guildId), path);
     if (this.file.data[guildId]) delete this.file.data[guildId][path];
     this.file.save();
     this.cache.delete(guildId);
+    this.#changed({ guildId, path, old, value: getPath(this.for(guildId), path), reset: true, ...meta });
+  }
+
+  /** Listeners get every change (the settings audit log uses this). */
+  onChange(fn) { (this.listeners ??= []).push(fn); }
+  #changed(change) {
+    if (JSON.stringify(change.old) === JSON.stringify(change.value) && !change.reset) return;
+    for (const fn of this.listeners ?? []) {
+      try { fn(change); } catch (err) { console.warn(`[settings] listener: ${err.message}`); }
+    }
   }
 
   /** Swap in new defaults (after !reload). */
@@ -130,6 +144,16 @@ export const SETTABLE = {
   antieveryone: { path: 'automod.antiEveryone', type: 'bool', about: 'delete @everyone / @here attempts' },
   maxlines: { path: 'automod.maxLines', type: 'number', about: 'most lines per message (0 = no limit)' },
   dehoist: { path: 'automod.dehoist', type: 'bool', about: 'rename names starting with ! etc. (needs Manage nicknames)' },
+  freegames: { path: 'freeGames.channel', type: 'channel', about: 'where free game alerts go' },
+  freegameson: { path: 'freeGames.enabled', type: 'bool', about: 'free game alerts (Epic, Steam, GOG...)' },
+  freegamesping: { path: 'freeGames.pingRole', type: 'role', about: 'role pinged for each free game' },
+  digest: { path: 'digest.enabled', type: 'bool', about: 'weekly digest of free games and feed posts' },
+  digestchannel: { path: 'digest.channel', type: 'channel', about: 'where the weekly digest goes (default: free games channel)' },
+  lfgchannel: { path: 'lfg.channel', type: 'channel', about: 'forum or channel for !lfg posts' },
+  lfg: { path: 'lfg.enabled', type: 'bool', about: '!lfg looking-for-group posts' },
+  freegamesupcoming: { path: 'freeGames.previewUpcoming', type: 'bool', about: 'preview upcoming Epic freebies before they start' },
+  statuschannel: { path: 'serverStatus.channel', type: 'channel', about: 'where the game server status panel goes' },
+  slashcommands: { path: 'slashCommands', type: 'bool', about: 'also accept /command (except the app\'s own /kick /ban /nick /me)' },
 };
 
 /**
