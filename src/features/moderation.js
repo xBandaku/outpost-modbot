@@ -1,0 +1,356 @@
+// Moderation: staff commands, numbered cases, mutes, automod (new + edited messages) and AI review.
+import { join } from 'node:path';
+import { Events } from '@fluxerjs/core';
+import { SpamTracker, checkMessage, parseDuration, formatDuration } from '../automod.js';
+import { WarningStore } from '../store.js';
+import { CaseStore, CASE_ICONS, formatHistory } from '../cases.js';
+import { JsonFile } from '../jsonfile.js';
+import { AiModerator, shouldCheck, meetsSeverity } from '../ai.js';
+import { quote } from '../logstyle.js';
+
+const MAX_TIMEOUT_MS = 28 * 86400e3;
+const AI_ICONS = { harassment: '🗯️', hate: '🚫', threat: '⚠️', sexual: '🔞', self_harm: '💙', scam: '🎣', other: '❓' };
+
+export function setupModeration(ctx) {
+  const { client, config, PermissionFlags: P } = ctx;
+  const warnings = new WarningStore(join(ctx.dataDir, 'warnings.json'));
+  const cases = new CaseStore(join(ctx.dataDir, 'cases.json'));
+  const mutes = new JsonFile(join(ctx.dataDir, 'mutes.json'), {}); // "guildId:userId" -> unmute time (ms) or null
+  const tracker = new SpamTracker(config.automod.spam);
+  ctx.cases = cases;
+  ctx.warnings = warnings;
+
+
+  const CASE_STYLE = {
+    warn: ['update', 'warned'], timeout: ['mod', 'timed out'], untimeout: ['create', 'had their timeout ended'],
+    mute: ['mod', 'muted'], unmute: ['create', 'unmuted'], kick: ['delete', 'kicked'],
+    ban: ['danger', 'banned'], unban: ['create', 'unbanned'],
+  };
+
+  /** Records a case and posts it to #logs as a tidy card. */
+  async function recordCase(guild, { target, userId, type, moderator, reason, duration, title }) {
+    const uid = target?.id ?? userId;
+    const c = cases.add(guild.id, { userId: uid, type, moderatorId: moderator?.id ?? client.user.id, reason, duration });
+    const [kind, verb] = CASE_STYLE[type] ?? ['mod', type];
+    const by = moderator ? `<@${moderator.id}>` : 'Outpost_Guard automatically';
+    await ctx.log(guild, config.channels.modLog, ctx.card({
+      kind,
+      title: `${CASE_ICONS[type] ?? '📝'} ${title} · Case #${c.id}`,
+      author: target?.user ?? (await ctx.resolveUser(guild, uid)),
+      summary: `<@${uid}> was **${verb}** by ${by}.`,
+      details: [duration && `⏱️ **Duration:** ${duration}`, `📝 **Reason:** ${c.reason}`].filter(Boolean),
+      footer: `Case #${c.id} · User ID ${uid}`,
+    }));
+    return c;
+  }
+  ctx.recordCase = recordCase;
+
+  // ---------- mutes (Muted role, optional duration, survives restarts) ----------
+
+  const muteTimers = new Map();
+  function scheduleUnmute(guild, userId, until) {
+    const key = `${guild.id}:${userId}`;
+    clearTimeout(muteTimers.get(key));
+    if (!until) return;
+    // setTimeout can't wait longer than ~24.8 days, so re-check in chunks.
+    const delay = Math.min(Math.max(until - Date.now(), 0), 2 ** 31 - 1);
+    muteTimers.set(key, setTimeout(async () => {
+      if (Date.now() < until) return scheduleUnmute(guild, userId, until);
+      await unmute(guild, userId, null, 'Mute expired').catch((e) => console.warn(`[mute] auto-unmute failed: ${e.message}`));
+    }, delay));
+  }
+
+  async function unmute(guild, userId, moderator, reason) {
+    const key = `${guild.id}:${userId}`;
+    delete mutes.data[key];
+    mutes.save();
+    clearTimeout(muteTimers.get(key));
+    const role = ctx.findRole(guild, config.roles.muted);
+    const member = await guild.members.resolve(userId).catch(() => null);
+    if (member && role && member.roles.has(role.id)) await member.roles.remove(role.id);
+    await recordCase(guild, { target: member, userId, type: 'unmute', moderator, reason, title: 'Member unmuted', color: 'info' });
+    return member;
+  }
+
+  // ---------- commands ----------
+
+  const MOD = 'Moderation';
+
+  ctx.command({
+    name: 'warn', category: MOD, perm: P.ModerateMembers, needsMember: true, usage: 'warn @user reason', description: 'warn a member',
+    run: async ({ message, guild, moderator, target, reason }) => {
+      const err = await ctx.canAct(guild, moderator, target, 'moderatable');
+      if (err) return message.reply(err);
+      const count = warnings.add(guild.id, target.id, { reason, moderatorId: moderator.id });
+      const c = await recordCase(guild, { target, type: 'warn', moderator, reason, title: `Member warned (${count} total)` });
+      await message.reply(`⚠️ Warned **${target.user.username}** (${count} warning${count === 1 ? '' : 's'}, case #${c.id}). Reason: ${reason}`);
+      await escalate(guild, target, count);
+    },
+  });
+
+  ctx.command({
+    name: 'warnings', category: MOD, perm: P.ModerateMembers, needsMember: true, usage: 'warnings @user', description: "list a member's warnings",
+    run: async ({ message, guild, target }) => {
+      const list = warnings.list(guild.id, target.id);
+      if (!list.length) return message.reply(`${target.user.username} has no warnings.`);
+      const lines = list.map((w, i) => `${i + 1}. ${w.reason} (${w.at.slice(0, 10)})`);
+      await message.reply(`**${target.user.username}** has ${list.length} warning(s):\n${lines.join('\n')}`);
+    },
+  });
+
+  ctx.command({
+    name: 'clearwarns', category: MOD, perm: P.ModerateMembers, needsMember: true, usage: 'clearwarns @user', description: 'remove all warnings',
+    run: async ({ message, guild, moderator, target }) => {
+      const removed = warnings.clear(guild.id, target.id);
+      await message.reply(`Cleared ${removed} warning(s) for **${target.user.username}**.`);
+      await ctx.log(guild, config.channels.modLog, ctx.card({
+        kind: 'create', title: '🧽 Warnings cleared', author: target.user,
+        summary: `<@${moderator.id}> cleared **${removed}** warning${removed === 1 ? '' : 's'} for <@${target.id}>.`,
+        footer: `User ID ${target.id}`,
+      }));
+    },
+  });
+
+  ctx.command({
+    name: 'history', category: MOD, perm: P.ModerateMembers, usage: 'history @user', description: "a member's full case record",
+    run: async ({ message, guild, args }) => {
+      const id = ctx.targetId(message, args[0]);
+      if (!id) return message.reply(`Usage: \`${config.prefix}history @user\` (a user ID works for people who left)`);
+      const list = cases.forUser(guild.id, id);
+      if (!list.length) return message.reply('No cases on record for that user.');
+      const lines = formatHistory(list);
+      const more = list.length > lines.length ? `\n…and ${list.length - lines.length} older` : '';
+      await message.reply(`**${list.length} case(s) for <@${id}>:**\n${lines.join('\n')}${more}`);
+    },
+  });
+
+  ctx.command({
+    name: 'case', category: MOD, perm: P.ModerateMembers, usage: 'case 12', description: 'show one case',
+    run: async ({ message, guild, args }) => {
+      const c = cases.get(guild.id, Number(String(args[0] ?? '').replace('#', '')));
+      if (!c) return message.reply('No case with that number.');
+      await message.reply({ embeds: [ctx.embed(c.type in { kick: 1, ban: 1 } ? c.type : 'info', `${CASE_ICONS[c.type] ?? ''} Case #${c.id}: ${c.type}`, [
+        ['Member', `<@${c.userId}>`], ['Moderator', `<@${c.moderatorId}>`], c.duration && ['Duration', c.duration],
+        ['Date', c.at.slice(0, 16).replace('T', ' ') + ' UTC'], ['Reason', c.reason],
+      ])] });
+    },
+  });
+
+  ctx.command({
+    name: 'timeout', category: MOD, perm: P.ModerateMembers, needsMember: true, usage: 'timeout @user 10m reason', description: 'time out (s/m/h/d, max 28d)',
+    run: async ({ message, guild, moderator, target, args }) => {
+      const ms = parseDuration(args[1]);
+      if (!ms || ms > MAX_TIMEOUT_MS) return message.reply('Give a duration like `10m`, `2h` or `1d` (max 28d).');
+      const reason = args.slice(2).join(' ') || 'No reason given';
+      const err = await ctx.canAct(guild, moderator, target, 'moderatable');
+      if (err) return message.reply(err);
+      await target.timeout(ms, reason);
+      const c = await recordCase(guild, { target, type: 'timeout', moderator, reason, duration: formatDuration(ms), title: 'Member timed out' });
+      await message.reply(`🔇 Timed out **${target.user.username}** for ${formatDuration(ms)} (case #${c.id}). Reason: ${reason}`);
+    },
+  });
+
+  ctx.command({
+    name: 'untimeout', category: MOD, perm: P.ModerateMembers, needsMember: true, usage: 'untimeout @user', description: 'end a timeout',
+    run: async ({ message, guild, moderator, target }) => {
+      const err = await ctx.canAct(guild, moderator, target, 'moderatable');
+      if (err) return message.reply(err);
+      await target.timeout(null);
+      await recordCase(guild, { target, type: 'untimeout', moderator, reason: 'Timeout ended early', title: 'Timeout removed', color: 'info' });
+      await message.reply(`🔊 Ended the timeout for **${target.user.username}**.`);
+    },
+  });
+
+  ctx.command({
+    name: 'mute', category: MOD, perm: P.ManageRoles, needsMember: true, usage: 'mute @user [10m] reason', description: 'give the Muted role (optional duration)',
+    run: async ({ message, guild, moderator, target, args }) => {
+      const role = ctx.findRole(guild, config.roles.muted);
+      if (!role) return message.reply(`There's no "${config.roles.muted}" role.`);
+      const err = await ctx.canAct(guild, moderator, target, 'moderatable');
+      if (err) return message.reply(err);
+      const ms = parseDuration(args[1]);
+      const reason = args.slice(ms ? 2 : 1).join(' ') || 'No reason given';
+      await target.roles.add(role.id);
+      const until = ms ? Date.now() + ms : null;
+      mutes.data[`${guild.id}:${target.id}`] = until;
+      mutes.save();
+      scheduleUnmute(guild, target.id, until);
+      const c = await recordCase(guild, { target, type: 'mute', moderator, reason, duration: ms ? formatDuration(ms) : 'until unmuted', title: 'Member muted', color: 'timeout' });
+      await message.reply(`🤐 Muted **${target.user.username}** ${ms ? `for ${formatDuration(ms)}` : 'until unmuted'} (case #${c.id}). Reason: ${reason}`);
+    },
+  });
+
+  ctx.command({
+    name: 'unmute', category: MOD, perm: P.ManageRoles, needsMember: true, usage: 'unmute @user', description: 'remove the Muted role',
+    run: async ({ message, guild, moderator, target }) => {
+      const err = await ctx.canAct(guild, moderator, target, 'moderatable');
+      if (err) return message.reply(err);
+      await unmute(guild, target.id, moderator, 'Unmuted by a moderator');
+      await message.reply(`🗣️ Unmuted **${target.user.username}**.`);
+    },
+  });
+
+  ctx.command({
+    name: 'kick', category: MOD, perm: P.KickMembers, needsMember: true, usage: 'kick @user reason', description: 'kick a member',
+    run: async ({ message, guild, moderator, target, reason }) => {
+      const err = await ctx.canAct(guild, moderator, target, 'kickable');
+      if (err) return message.reply(err);
+      ctx.removals.mark(target.id);
+      await target.kick(reason);
+      const c = await recordCase(guild, { target, type: 'kick', moderator, reason, title: 'Member kicked' });
+      await message.reply(`👢 Kicked **${target.user.username}** (case #${c.id}). Reason: ${reason}`);
+    },
+  });
+
+  ctx.command({
+    name: 'ban', category: MOD, perm: P.BanMembers, needsMember: true, usage: 'ban @user reason', description: 'ban a member',
+    run: async ({ message, guild, moderator, target, reason }) => {
+      const err = await ctx.canAct(guild, moderator, target, 'bannable');
+      if (err) return message.reply(err);
+      ctx.removals.mark(target.id);
+      await target.ban({ reason, deleteMessageSeconds: 86400 });
+      const c = await recordCase(guild, { target, type: 'ban', moderator, reason, title: 'Member banned' });
+      await message.reply(`🔨 Banned **${target.user.username}** and removed their messages from the last day (case #${c.id}). Reason: ${reason}`);
+    },
+  });
+
+  ctx.command({
+    name: 'unban', category: MOD, perm: P.BanMembers, usage: 'unban userID', description: 'unban by user ID',
+    run: async ({ message, guild, moderator, args }) => {
+      const id = ctx.targetId(message, args[0]);
+      if (!id) return message.reply('Give the user ID to unban.');
+      await guild.unban(id, `Unbanned by ${moderator.user.username}`);
+      const c = await recordCase(guild, { userId: id, type: 'unban', moderator, reason: args.slice(1).join(' '), title: 'Member unbanned', color: 'good' });
+      await message.reply(`✅ Unbanned user \`${id}\` (case #${c.id}).`);
+    },
+  });
+
+  ctx.command({
+    name: 'purge', category: MOD, perm: P.ManageMessages, usage: 'purge 20', description: 'delete the last 2-100 messages here',
+    run: async ({ message, guild, moderator, args }) => {
+      const count = Number(args[0]);
+      if (!Number.isInteger(count) || count < 2 || count > 100) return message.reply('Give a number from 2 to 100.');
+      const channel = message.channel ?? (await message.resolveChannel());
+      ctx.markBotDeleted(message.id);
+      await message.delete().catch(() => {});
+      ctx.purging = channel.id; // the bulk-delete event for this channel is skipped by the message logger
+      const deleted = await channel.bulkDelete(count);
+      setTimeout(() => { if (ctx.purging === channel.id) ctx.purging = null; }, 10e3).unref();
+      const note = await client.channels.send(channel.id, `🧹 Deleted ${deleted.length} message(s).`);
+      setTimeout(() => note.delete().catch(() => {}), 5000);
+      await ctx.log(guild, config.channels.modLog, ctx.card({
+        kind: 'delete', title: '🧹 Messages purged', author: moderator.user,
+        summary: `<@${moderator.id}> deleted **${deleted.length}** messages in <#${channel.id}>.`,
+      }));
+    },
+  });
+
+  /** Automatic penalties when warnings pile up. */
+  async function escalate(guild, target, count) {
+    const { timeoutAt, timeoutMinutes, kickAt } = config.warnings;
+    try {
+      if (kickAt && count >= kickAt && target.kickable) {
+        ctx.removals.mark(target.id);
+        await target.kick(`Reached ${count} warnings`);
+        await recordCase(guild, { target, type: 'kick', reason: `Reached ${count} warnings`, title: 'Auto-kick' });
+      } else if (timeoutAt && count === timeoutAt && target.moderatable) {
+        await target.timeout(timeoutMinutes * 60e3, `Reached ${count} warnings`);
+        await recordCase(guild, { target, type: 'timeout', reason: `Reached ${count} warnings`, duration: `${timeoutMinutes}m`, title: 'Auto-timeout' });
+      }
+    } catch (err) {
+      console.warn(`[escalate] ${err.message}`);
+    }
+  }
+
+  // ---------- automod ----------
+
+  async function runAutomod(message, guild, author, { edited = false } = {}) {
+    if (!config.automod.enabled || ctx.isExempt(author)) return false;
+    // Edits skip the spam counter: editing isn't sending a new message.
+    const hit = checkMessage(message, config.automod, edited ? null : tracker);
+    if (!hit) return false;
+
+    if (config.automod.deleteOnViolation) {
+      ctx.markBotDeleted(message.id);
+      await message.delete(`Automod: ${hit.rule}`).catch(() => {});
+    }
+    let action = 'Message deleted';
+    if (hit.timeout && author.moderatable) {
+      const ms = config.automod.spam.timeoutMinutes * 60e3;
+      await author.timeout(ms, `Automod: ${hit.rule}`).catch((e) => console.warn(`[automod] timeout failed: ${e.message}`));
+      tracker.reset(author.id);
+      action = `Deleted + ${config.automod.spam.timeoutMinutes}m timeout`;
+      cases.add(guild.id, { userId: author.id, type: 'automod', moderatorId: client.user.id, reason: `${hit.rule}: ${hit.detail}`, duration: `${config.automod.spam.timeoutMinutes}m` });
+    }
+    await ctx.log(guild, config.channels.automodLog, ctx.card({
+      kind: 'automod', title: `🤖 Automod: ${hit.rule}${edited ? ' (edited message)' : ''}`, author: author.user,
+      summary: `Removed ${edited ? 'an edited' : 'a'} message from <@${author.id}> in <#${message.channelId}>.`,
+      details: [`🔎 **Why:** ${hit.detail}`, `⚡ **Action:** ${action}`, quote(message.content)],
+      footer: `User ID ${author.id}`,
+    }));
+    return true;
+  }
+
+  // ---------- AI review (report-only) ----------
+
+  let ai = null;
+  if (config.ai?.enabled) {
+    if (process.env.ANTHROPIC_API_KEY) {
+      ai = new AiModerator({ model: config.ai.model, maxChecksPerDay: config.ai.maxChecksPerDay });
+      console.log(`AI moderation on (${config.ai.model}, report-only).`);
+    } else {
+      console.warn('AI moderation is enabled in config.json but ANTHROPIC_API_KEY is not set in .env; it stays off.');
+    }
+  }
+
+  async function aiReview(message, guild, author) {
+    if (!shouldCheck(message.content, config.ai.minLength)) return;
+    const verdict = await ai.check(message.content);
+    if (!verdict?.flagged || !meetsSeverity(verdict.severity, config.ai.reportMinSeverity)) return;
+    const severity = { low: '🟡 Low', medium: '🟠 Medium', high: '🔴 High' }[verdict.severity] ?? verdict.severity;
+    const details = [
+      `${AI_ICONS[verdict.category] ?? '❓'} **Category:** ${verdict.category.replace('_', ' ')} · **Severity:** ${severity}`,
+      `🧠 **Why:** ${verdict.reason}`,
+      quote(message.content),
+    ];
+    if (verdict.category === 'self_harm') details.push('💙 **Possible self-harm.** Please check in with them kindly and privately. Do not punish.');
+    await ctx.log(guild, config.channels.automodLog, ctx.card({
+      kind: 'automod', title: '🧠 AI flag: needs a moderator', author: author.user,
+      summary: `The AI flagged a message from <@${author.id}> in <#${message.channelId}>. Nothing was deleted. ${ctx.jumpLink(guild.id, message.channelId, message.id)}`,
+      details, footer: `User ID ${author.id}`,
+    }));
+  }
+
+  // ---------- hooks used by index.js ----------
+
+  ctx.onUserMessage = async (message, guild, author) => {
+    if (await runAutomod(message, guild, author)) return true; // handled; stop here
+    if (ai && !ctx.isExempt(author) && !message.content.startsWith(config.prefix)) {
+      aiReview(message, guild, author).catch((e) => console.warn('[ai]', e.message));
+    }
+    return false;
+  };
+
+  client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
+    if (newMessage.partial || newMessage.author?.bot || !newMessage.guildId) return;
+    if (oldMessage && oldMessage.content === newMessage.content) return; // embed loaded, not a real edit
+    try {
+      const guild = newMessage.guild ?? (await newMessage.resolveGuild());
+      const author = newMessage.member ?? (await guild.members.resolve(newMessage.author.id));
+      await runAutomod(newMessage, guild, author, { edited: true });
+    } catch (err) {
+      console.warn('[automod edit]', err.message);
+    }
+  });
+
+  client.on(Events.Ready, () => {
+    // Restore timed mutes after a restart.
+    for (const [key, until] of Object.entries(mutes.data)) {
+      const [guildId, userId] = key.split(':');
+      const guild = client.guilds.get(guildId);
+      if (guild && until) scheduleUnmute(guild, userId, until);
+    }
+  });
+
+  setInterval(() => tracker.sweep(), 60e3).unref();
+}

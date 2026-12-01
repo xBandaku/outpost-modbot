@@ -1,0 +1,92 @@
+// Server logging: message edits/deletes, server changes from the live activity log, and voice activity.
+import { Events, PermissionFlags } from '@fluxerjs/core';
+import { describeAuditEntry } from '../auditlog.js';
+import { quote } from '../logstyle.js';
+
+export function setupLogging(ctx) {
+  const { client, config } = ctx;
+  const opts = config.logging ?? {};
+  if (!opts.enabled) return;
+  const channelName = opts.channel ?? config.channels.modLog;
+
+  // ---------- messages ----------
+
+  if (opts.messages) {
+    client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
+      if (newMessage.partial || newMessage.author?.bot || !newMessage.guildId) return;
+      if (!oldMessage || oldMessage.content === newMessage.content) return; // unknown before-text, or only an embed loaded
+      const guild = newMessage.guild ?? (await newMessage.resolveGuild().catch(() => null));
+      if (!guild) return;
+      await ctx.log(guild, channelName, ctx.card({
+        kind: 'message', title: '✏️ Message edited', author: newMessage.author,
+        summary: `<@${newMessage.author.id}> edited a message in <#${newMessage.channelId}>. ${ctx.jumpLink(guild.id, newMessage.channelId, newMessage.id)}`,
+        details: [`**Before**\n${quote(oldMessage.content, 700)}`, `**After**\n${quote(newMessage.content, 700)}`],
+        footer: `User ID ${newMessage.author.id}`,
+      }));
+    });
+
+    client.on(Events.MessageDelete, async (message) => {
+      if (!message.guildId || ctx.botDeleted.has(message.id) || message.author?.bot) return;
+      const guild = client.guilds.get(message.guildId);
+      if (!guild) return;
+      const who = message.author ? `<@${message.author.id}>` : 'Someone';
+      await ctx.log(guild, channelName, ctx.card({
+        kind: 'delete', title: '🗑️ Message deleted', author: message.author,
+        summary: `${who}'s message in <#${message.channelId}> was deleted.`,
+        details: [message.content != null ? quote(message.content) : '> *Text unknown: it was sent before the bot last started.*'],
+        footer: message.author ? `User ID ${message.author.id}` : undefined,
+      }));
+    });
+
+    client.on(Events.MessageDeleteBulk, async ({ ids, channelId, guildId }) => {
+      if (!guildId || ctx.purging === channelId) return; // !purge already logs itself
+      const guild = client.guilds.get(guildId);
+      if (guild) {
+        await ctx.log(guild, channelName, ctx.card({
+          kind: 'delete', title: '🗑️ Messages bulk-deleted', summary: `**${ids.length}** messages were deleted in <#${channelId}>.`,
+        }));
+      }
+    });
+  }
+
+  // ---------- server changes (who changed what), straight from the activity log ----------
+
+  if (opts.server) {
+    client.on(Events.GuildAuditLogEntryCreate, async (entry) => {
+      if (!entry.guildId || entry.userId === client.user.id) return; // the bot's own actions are logged as cases
+      const d = describeAuditEntry(entry, PermissionFlags, { inviteBase: ctx.inviteBase });
+      if (!d) return;
+      const guild = client.guilds.get(entry.guildId);
+      if (!guild) return;
+      await ctx.log(guild, channelName, ctx.card({
+        kind: d.kind, title: d.title, author: await ctx.resolveUser(guild, d.actorId),
+        summary: d.summary, details: d.details,
+        footer: [d.actorId && `By ${d.actorId}`, d.targetId && `Target ${d.targetId}`].filter(Boolean).join(' · ') || undefined,
+      }));
+    });
+  }
+
+  // ---------- voice ----------
+
+  if (opts.voice) {
+    const where = new Map(); // "guildId:userId" -> channelId
+    client.on(Events.VoiceStateUpdate, async (state) => {
+      const guildId = state.guild_id;
+      if (!guildId || state.member?.user?.bot) return;
+      const key = `${guildId}:${state.user_id}`;
+      const before = where.get(key) ?? null;
+      const after = state.channel_id ?? null;
+      if (before === after) return; // mute/deafen/stream toggles, not a move
+      if (after) where.set(key, after); else where.delete(key);
+
+      const guild = client.guilds.get(guildId);
+      if (!guild) return;
+      const user = `<@${state.user_id}>`;
+      const [title, summary, kind] =
+        !before ? ['🔊 Joined voice', `${user} joined <#${after}>.`, 'info']
+          : !after ? ['🔇 Left voice', `${user} left <#${before}>.`, 'message']
+            : ['🔀 Switched voice channel', `${user} moved from <#${before}> to <#${after}>.`, 'info'];
+      await ctx.log(guild, channelName, ctx.card({ kind, title, summary, author: await ctx.resolveUser(guild, state.user_id) }));
+    });
+  }
+}

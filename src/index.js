@@ -1,0 +1,109 @@
+// Outpost_Guard: starts the client, loads each feature, and routes commands.
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import { Client, Events } from '@fluxerjs/core';
+import { createContext } from './context.js';
+import { RecentRemovals } from './removals.js';
+import { setupModeration } from './features/moderation.js';
+import { setupMembers } from './features/members.js';
+import { setupLogging } from './features/logging.js';
+import { setupReactionRoles } from './features/roles.js';
+import { setupFun } from './features/fun.js';
+import { setupHealth } from './features/health.js';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
+
+const OUTPOST_URL = process.env.OUTPOST_URL ?? 'https://outpost.unknowngamer.dev';
+const TOKEN = process.env.BOT_TOKEN;
+if (!TOKEN) {
+  console.error('BOT_TOKEN is not set. Copy .env.example to .env and paste your bot token.');
+  process.exit(1);
+}
+
+// Self-hosted Outpost: discovery reads /.well-known/fluxer to find the API and gateway.
+// Keeping recent messages in memory lets the message logger show the text of deleted messages.
+const client = await Client.fromDiscovery(OUTPOST_URL, { cache: { messages: config.logging?.cachedMessagesPerChannel ?? 200 } });
+
+const ctx = createContext({ client, config, dataDir: join(ROOT, 'data'), appUrl: OUTPOST_URL.replace(/\/$/, '') });
+ctx.removals = new RecentRemovals();
+
+setupModeration(ctx);
+setupMembers(ctx);
+setupLogging(ctx);
+setupReactionRoles(ctx);
+setupFun(ctx);
+setupHealth(ctx); // shutdown, crash and reconnect handling
+
+// ---------- !help, built from every registered command ----------
+
+ctx.command({
+  name: 'help', usage: 'help', description: 'this list',
+  run: async ({ message, moderator }) => {
+    const byCategory = new Map();
+    for (const c of ctx.commands.values()) {
+      if (c.perm && !moderator.permissions.has(c.perm)) continue; // only show what this person can use
+      if (!byCategory.has(c.category)) byCategory.set(c.category, []);
+      byCategory.get(c.category).push(`\`${config.prefix}${c.usage}\` ${c.description}`);
+    }
+    const order = ['General', 'Fun', 'Moderation', 'Setup'];
+    const sections = [...byCategory.entries()]
+      .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
+      .map(([cat, lines]) => `**${cat}**\n${lines.join('\n')}`);
+    await message.reply(sections.join('\n\n'));
+  },
+});
+
+// ---------- message routing ----------
+
+async function handleCommand(message, guild, author) {
+  const [name, ...args] = message.content.slice(config.prefix.length).trim().split(/\s+/);
+  const command = ctx.commands.get(name?.toLowerCase());
+  if (!command) return;
+  if (command.perm && !author.permissions.has(command.perm)) {
+    return message.reply("You don't have permission to use that command.");
+  }
+
+  let target = null;
+  if (command.needsMember) {
+    const id = ctx.targetId(message, args[0]);
+    if (!id) return message.reply(`Usage: \`${config.prefix}${command.usage}\``);
+    target = await guild.members.resolve(id).catch(() => null);
+    if (!target) return message.reply("That user isn't in this server.");
+  }
+
+  try {
+    await command.run({ message, guild, args, target, moderator: author, reason: args.slice(1).join(' ') || 'No reason given' });
+  } catch (err) {
+    console.error(`[command ${name}]`, err);
+    await message.reply(`Something went wrong: ${err.message}`).catch(() => {});
+  }
+}
+
+client.on(Events.MessageCreate, async (message) => {
+  if (message.author.bot || !message.guildId) return;
+  try {
+    const guild = message.guild ?? (await message.resolveGuild());
+    if (!guild) return;
+    const author = message.member ?? (await guild.members.resolve(message.author.id));
+    if (await ctx.onUserMessage(message, guild, author)) return; // automod removed it
+    if (message.content.startsWith(config.prefix)) await handleCommand(message, guild, author);
+  } catch (err) {
+    console.error('[messageCreate]', err);
+  }
+});
+
+client.on(Events.Ready, async () => {
+  console.log(`Logged in as ${client.user.username}. Watching ${client.guilds.size} server(s). ${ctx.commands.size} commands loaded.`);
+  for (const guild of ctx.guildList()) await guild.members.fetchMe().catch(() => {});
+});
+
+
+try {
+  await client.login(TOKEN);
+} catch (err) {
+  console.error(`Could not log in to ${OUTPOST_URL}: ${err.message}`);
+  console.error('Check BOT_TOKEN in .env. Use a token from Outpost > User settings > Applications, not fluxer.app.');
+  process.exit(1);
+}

@@ -1,0 +1,140 @@
+// Shared helpers every feature uses: lookups, logging, permission checks, and the command registry.
+import { EmbedBuilder, PermissionFlags } from '@fluxerjs/core';
+import { KIND_COLORS } from './logstyle.js';
+
+const COLORS = {
+  warn: 0xf1c40f, timeout: 0xe67e22, kick: 0xe74c3c, ban: 0x992d22, info: 0x3498db,
+  automod: 0x9b59b6, server: 0x607d8b, message: 0x95a5a6, voice: 0x1abc9c, good: 0x2ecc71, fun: 0xe91e63,
+};
+// Long text goes full-width; short facts sit side by side.
+const WIDE_FIELDS = new Set(['Reason', 'Message', 'Before', 'After', 'Changes', 'Detail', 'Roles', 'Prize', 'Winners']);
+
+export function createContext({ client, config, dataDir, appUrl = 'https://outpost.unknowngamer.dev' }) {
+  const commands = new Map();
+
+  const ctx = {
+    client,
+    config,
+    dataDir,
+    commands,
+    PermissionFlags,
+    appUrl,
+    inviteBase: `${appUrl}/invite`,
+
+    /** Link that opens Outpost straight at a message. */
+    messageUrl: (guildId, channelId, messageId) => `${appUrl}/channels/${guildId}/${channelId}/${messageId}`,
+    jumpLink(guildId, channelId, messageId) {
+      return `[Jump to message ↗](${ctx.messageUrl(guildId, channelId, messageId)})`;
+    },
+
+    /**
+     * A fixed list of servers to loop over. Looping the live cache while awaiting is unsafe: when a server
+     * finishes loading, its cache entry is replaced, and a Map revisits re-added keys, so it'd be seen twice.
+     */
+    guildList: () => [...new Map([...client.guilds.values()].map((g) => [g.id, g])).values()],
+
+    findRole: (guild, name) => guild.roles.find((r) => r.name.toLowerCase() === name.toLowerCase()),
+    findChannel: (guild, name) => guild.channels.find((c) => c.name?.toLowerCase() === name.toLowerCase()),
+
+    highestPosition(member) {
+      return Math.max(0, ...[...member.roles.cache.values()].map((r) => r.position));
+    },
+
+    isExempt(member) {
+      if (!member) return false;
+      if (member.guild.ownerId === member.id) return true;
+      if (member.permissions.has(PermissionFlags.Administrator)) return true;
+      const exempt = config.roles.exempt.map((n) => n.toLowerCase());
+      return [...member.roles.cache.values()].some((r) => exempt.includes(r.name.toLowerCase()));
+    },
+
+    embed(type, title, fields = []) {
+      return new EmbedBuilder()
+        .setTitle(title)
+        .setColor(COLORS[type] ?? COLORS.info)
+        .addFields(
+          ...fields.filter(Boolean).map(([name, value]) => ({
+            name,
+            value: String(value ?? '(none)').slice(0, 1000) || '(empty)',
+            inline: !WIDE_FIELDS.has(name),
+          })),
+        );
+    },
+
+    /** Finds a user for a log card's author line (cache first, then the API). */
+    async resolveUser(guild, id) {
+      if (!id) return null;
+      const cached = guild.members.get(id)?.user;
+      if (cached) return cached;
+      try {
+        return (await client.users?.resolve?.(id)) ?? null;
+      } catch {
+        return null;
+      }
+    },
+
+    /**
+     * A tidy log card: avatar + name on top, a one-line summary, optional detail lines, IDs in the footer.
+     * kind: create | update | delete | info | mod | danger | automod | message
+     */
+    card({ kind = 'info', title, author, summary, details = [], fields = [], footer, thumbnail }) {
+      const e = new EmbedBuilder().setTitle(title).setColor(KIND_COLORS[kind] ?? KIND_COLORS.info);
+      if (author) {
+        e.setAuthor({ name: author.globalName || author.username, iconURL: author.displayAvatarURL?.({ size: 64 }) ?? undefined });
+      }
+      const body = [summary, details.length ? details.join('\n') : null].filter(Boolean).join('\n\n');
+      if (body) e.setDescription(body.slice(0, 4000));
+      const short = fields.filter(Boolean).filter(([, v]) => v !== undefined && v !== null && v !== '');
+      if (short.length) e.addFields(...short.map(([name, value]) => ({ name, value: String(value).slice(0, 1000), inline: true })));
+      if (footer) e.setFooter({ text: footer });
+      if (thumbnail) e.setThumbnail(thumbnail);
+      return e;
+    },
+
+    /** Posts an embed to a channel by name. `content` can carry a role ping. */
+    async log(guild, channelName, embed, content) {
+      const channel = ctx.findChannel(guild, channelName);
+      if (!channel) return console.warn(`[log] #${channelName} not found in ${guild.name}`);
+      try {
+        await client.channels.send(channel.id, { content, embeds: [embed.setTimestamp(new Date())] });
+      } catch (err) {
+        console.warn(`[log] could not post in #${channelName}: ${err.message}`);
+      }
+    },
+
+    /** User ID from an @mention or a raw ID. */
+    targetId(message, arg) {
+      if (message.mentions?.length) return message.mentions[0].id;
+      const id = (arg ?? '').replace(/[<@!>]/g, '');
+      return /^\d{5,}$/.test(id) ? id : null;
+    },
+
+    /** Checks the moderator outranks the target and the bot can act on them. Returns an error string or null. */
+    async canAct(guild, moderator, target, capability) {
+      if (target.id === moderator.id) return "You can't do that to yourself.";
+      if (target.id === guild.ownerId) return "You can't do that to the server owner.";
+      if (moderator.id !== guild.ownerId && ctx.highestPosition(target) >= ctx.highestPosition(moderator)) {
+        return `${target.user.username}'s highest role is the same as or above yours.`;
+      }
+      if (!guild.members.me) await guild.members.fetchMe();
+      if (!target[capability]) return `My role is too low (or missing a permission) to do that to ${target.user.username}. Move the bot's role higher in Roles.`;
+      return null;
+    },
+
+    /**
+     * Registers a command. Fields: name, run, usage, description, category,
+     * perm (PermissionFlags bit or null), needsMember (resolve first argument to a member).
+     */
+    command(def) {
+      commands.set(def.name, { category: 'General', needsMember: false, perm: null, ...def });
+    },
+
+    // Messages the bot deletes itself (automod, purge), so the message logger doesn't log them twice.
+    botDeleted: new Set(),
+    markBotDeleted(id) {
+      ctx.botDeleted.add(id);
+      setTimeout(() => ctx.botDeleted.delete(id), 60e3).unref();
+    },
+  };
+  return ctx;
+}

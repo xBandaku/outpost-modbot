@@ -1,0 +1,158 @@
+// Joins and leaves: auto-role, welcome/goodbye, raid alerts, new-account flags and invite tracking.
+import { Events } from '@fluxerjs/core';
+import { formatWelcome } from '../welcome.js';
+import { auditShowsRemoval } from '../removals.js';
+import { JoinTracker, accountAgeDays, formatAge } from '../raid.js';
+
+export function setupMembers(ctx) {
+  const { client, config } = ctx;
+  const raid = config.raid?.enabled ? new JoinTracker(config.raid) : null;
+
+  // ---------- invite tracking: which invite did a new member use? ----------
+  const inviteUses = new Map(); // guildId -> Map(code -> uses)
+  let invitesWarned = false;
+
+  async function snapshotInvites(guild) {
+    try {
+      const invites = await guild.fetchInvites();
+      inviteUses.set(guild.id, new Map(invites.map((i) => [i.code, { uses: i.uses ?? 0, inviter: i.inviter }])));
+      return invites;
+    } catch (err) {
+      if (!invitesWarned) {
+        invitesWarned = true;
+        console.warn(`[invites] can't list invites (${err.message}); join logs won't show which invite was used.`);
+      }
+      return null;
+    }
+  }
+
+  /** Compares invite use counts before and after a join to find the one that was used. */
+  async function findUsedInvite(guild) {
+    const before = inviteUses.get(guild.id);
+    const after = await snapshotInvites(guild);
+    if (!before || !after) return null;
+    const used = after.find((i) => (i.uses ?? 0) > (before.get(i.code)?.uses ?? 0));
+    if (used) return `[${used.code}](${ctx.inviteBase}/${used.code})${used.inviter ? ` by <@${used.inviter.id}>` : ''}`;
+    // An invite that hit its max uses disappears from the list.
+    const vanished = [...before.keys()].find((code) => !after.some((i) => i.code === code));
+    return vanished ? `\`${vanished}\` (now used up)` : null;
+  }
+
+  client.on(Events.InviteCreate, (invite) => {
+    const gid = invite.guildSnapshot?.id;
+    if (gid && inviteUses.has(gid)) inviteUses.get(gid).set(invite.code, { uses: invite.uses ?? 0, inviter: invite.inviter });
+  });
+
+  // ---------- joins ----------
+
+  async function giveMemberRole(member) {
+    const role = ctx.findRole(member.guild, config.roles.member);
+    if (!role) return console.warn(`[autoRole] role "${config.roles.member}" not found`);
+    try {
+      await member.roles.add(role.id);
+      return role.name;
+    } catch (err) {
+      console.warn(`[autoRole] could not give ${role.name} to ${member.user.username}: ${err.message}`);
+      return null;
+    }
+  }
+
+  async function sendWelcome(member) {
+    const { guild } = member;
+    const channel = ctx.findChannel(guild, config.welcome.channel);
+    if (!channel) return console.warn(`[welcome] #${config.welcome.channel} not found`);
+    const text = formatWelcome(config.welcome.message, {
+      userId: member.id, username: member.user.username, server: guild.name,
+      count: guild.memberCount, rulesChannelId: ctx.findChannel(guild, config.welcome.rulesChannel)?.id,
+    });
+    await client.channels.send(channel.id, text).catch((err) => console.warn(`[welcome] ${err.message}`));
+  }
+
+  client.on(Events.GuildMemberAdd, async (member) => {
+    if (member.user.bot) return;
+    const { guild } = member;
+    const ageDays = accountAgeDays(member.id);
+    const isNew = config.newAccountDays && ageDays < config.newAccountDays;
+
+    const [roleResult, , inviteResult] = await Promise.allSettled([
+      config.autoRole ? giveMemberRole(member) : null,
+      config.welcome?.enabled ? sendWelcome(member) : null,
+      findUsedInvite(guild),
+    ]);
+
+    const avatar = member.user.displayAvatarURL?.({ size: 128 });
+    await ctx.log(guild, config.channels.modLog, ctx.card({
+      kind: isNew ? 'update' : 'create', title: '📥 Member joined', author: member.user, thumbnail: avatar,
+      summary: `<@${member.id}> joined the server. They're member **#${guild.memberCount ?? '?'}**.`,
+      details: [
+        `${isNew ? '⚠️' : '🗓️'} **Account age:** ${formatAge(ageDays)}${isNew ? ' (new account)' : ''}`,
+        roleResult.value && `🎭 **Role given:** ${roleResult.value}`,
+        inviteResult.value && `📨 **Invite:** ${inviteResult.value}`,
+      ].filter(Boolean),
+      footer: `User ID ${member.id}`,
+    }));
+
+    if (isNew) {
+      await ctx.log(guild, config.channels.automodLog, ctx.card({
+        kind: 'update', title: '🆕 New account joined', author: member.user,
+        summary: `<@${member.id}>'s account is only **${formatAge(ageDays)}** old.`,
+        details: [`Accounts younger than ${config.newAccountDays} days are often alts or raid accounts. Keep an eye on them.`],
+        footer: `User ID ${member.id}`,
+      }));
+    }
+
+    const burst = raid?.record();
+    if (burst) {
+      const modRole = ctx.findRole(guild, 'Moderator');
+      await ctx.log(guild, config.channels.automodLog, ctx.card({
+        kind: 'danger', title: '🚨 Possible raid',
+        summary: `**${burst} people** joined in the last ${config.raid.perSeconds} seconds.`,
+        details: ['• Consider pausing invites: **Community settings → Invites → Pause invites**', '• Check the recent joins in the log for new accounts'],
+      }), modRole ? `<@&${modRole.id}>` : undefined);
+    }
+  });
+
+  // ---------- leaves ----------
+
+  async function auditSaysRemoved(guild, userId) {
+    try {
+      const { entries } = await guild.fetchAuditLogs({ limit: 20 });
+      return auditShowsRemoval(entries, userId);
+    } catch {
+      return false;
+    }
+  }
+
+  // Kicks and bans arrive live through the activity log, so they're known before the leave event.
+  client.on(Events.GuildAuditLogEntryCreate, (entry) => {
+    if ((entry.actionType === 20 || entry.actionType === 22) && entry.targetId) ctx.removals.mark(entry.targetId);
+  });
+  client.on(Events.GuildBanAdd, (ban) => ctx.removals.mark(ban.user.id));
+
+  client.on(Events.GuildMemberRemove, async (member) => {
+    if (member.user?.bot) return;
+    await new Promise((r) => setTimeout(r, 2000)); // let the ban/kick events arrive first
+    const removed = ctx.removals.take(member.id) || (await auditSaysRemoved(member.guild, member.id));
+
+    await ctx.log(member.guild, config.channels.modLog, ctx.card({
+      kind: removed ? 'delete' : 'message', title: removed ? '📤 Member removed' : '📤 Member left', author: member.user,
+      summary: removed
+        ? `**${member.user.username}** was kicked or banned. No goodbye was posted.`
+        : `**${member.user.username}** left the server. We're now **${member.guild.memberCount ?? '?'}** members.`,
+      footer: `User ID ${member.id}`,
+    }));
+    if (config.goodbye?.enabled && !removed) {
+      const channel = ctx.findChannel(member.guild, config.goodbye.channel);
+      if (channel) {
+        const text = formatWelcome(config.goodbye.message, { userId: member.id, username: member.user.username, server: member.guild.name, count: member.guild.memberCount });
+        await client.channels.send(channel.id, text).catch((err) => console.warn(`[goodbye] ${err.message}`));
+      }
+    }
+  });
+
+  client.on(Events.Ready, async () => {
+    for (const guild of ctx.guildList()) await snapshotInvites(guild);
+  });
+
+  setInterval(() => ctx.removals.sweep(), 60e3).unref();
+}

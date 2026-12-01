@@ -1,0 +1,97 @@
+// Keeps the bot alive through network blips and tells staff when it was down.
+import { join } from 'node:path';
+import { Events } from '@fluxerjs/core';
+import { JsonFile } from '../jsonfile.js';
+import { formatDuration } from '../automod.js';
+
+export function setupHealth(ctx) {
+  const { client, config } = ctx;
+  const state = new JsonFile(join(ctx.dataDir, 'state.json'), { cleanExit: true, lastBeat: null });
+
+  // Read how the previous run ended, then mark this run as "not yet cleanly stopped".
+  const previous = { ...state.data };
+  state.data.cleanExit = false;
+  state.data.startedAt = Date.now();
+  state.save();
+
+  // A heartbeat file: after a crash it tells roughly when the bot went down.
+  const beat = setInterval(() => {
+    state.data.lastBeat = Date.now();
+    state.save();
+  }, 60e3);
+  beat.unref();
+
+  // ---------- connection drops: log them instead of crashing ----------
+  // An 'error' event with no listener makes Node throw and exit. With these, Fluxer.js reconnects by itself.
+  let downSince = null;
+  client.on(Events.Error, (err) => console.warn(`[gateway] ${err?.message ?? err}`));
+  client.on(Events.ShardError, (id, err) => console.warn(`[gateway] shard ${id}: ${err?.message ?? err}`));
+  client.on(Events.ShardDisconnect, (_shard, code) => {
+    downSince ??= Date.now();
+    console.warn(`[gateway] disconnected (code ${code}); reconnecting...`);
+  });
+  client.on(Events.ShardReconnecting, () => console.log('[gateway] reconnecting...'));
+
+  async function backOnline() {
+    if (!downSince) return;
+    const ms = Date.now() - downSince;
+    downSince = null;
+    console.log(`[gateway] back online after ${formatDuration(Math.max(1000, Math.round(ms / 1000) * 1000))}`);
+    if (ms < (config.health?.alertAfterSeconds ?? 60) * 1000) return; // short blips aren't worth a ping
+    for (const guild of ctx.guildList()) {
+      await ctx.log(guild, config.channels.automodLog, ctx.card({
+        kind: 'update', title: '🔌 Connection restored',
+        summary: `Outpost_Guard lost its connection for about **${formatDuration(Math.round(ms / 60e3) * 60e3 || 60e3)}**. Automod and logging were paused during that time.`,
+      }));
+    }
+  }
+  client.on(Events.ShardResumed, backOnline);
+  client.on(Events.Resumed, backOnline);
+
+  /** Ready fires before each server's channel list arrives; wait (up to 30s) until it's there. */
+  async function loaded(guild) {
+    for (let i = 0; i < 60 && !(guild.name && guild.channels.size); i++) await new Promise((r) => setTimeout(r, 500));
+    return guild;
+  }
+  ctx.loaded = loaded;
+
+  // ---------- after a crash, tell staff when the bot came back ----------
+  let crashReported = false;
+  client.on(Events.Ready, async () => {
+    backOnline();
+    // Ready can fire more than once per start, so report the crash only once.
+    if (previous.cleanExit !== false || crashReported) return;
+    crashReported = true;
+    const downFrom = previous.lastBeat ?? previous.startedAt;
+    const gap = downFrom ? Date.now() - downFrom : null;
+    for (const g of ctx.guildList()) {
+      const guild = await loaded(g);
+      await ctx.log(guild, config.channels.automodLog, ctx.card({
+        kind: 'danger', title: '⚠️ Bot restarted after a crash',
+        summary: `Outpost_Guard stopped unexpectedly${gap ? ` about **${formatDuration(Math.max(60e3, Math.round(gap / 60e3) * 60e3))}** ago` : ''} and has restarted.`,
+        details: ['Messages sent while it was down were not checked by automod or logged.', 'Details are in `logs/error.log` on the computer running the bot.'],
+      }));
+    }
+  });
+
+  // ---------- clean shutdown (pm2 restart/stop sends SIGINT) ----------
+  async function shutdown(signal) {
+    console.log(`Shutting down (${signal})...`);
+    state.data.cleanExit = true;
+    state.save();
+    await client.destroy?.().catch(() => {});
+    process.exit(0);
+  }
+  process.on('SIGINT', () => shutdown('SIGINT'));
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  // On Windows pm2 can't send signals, so it sends a 'shutdown' message (shutdown_with_message in ecosystem.config.cjs).
+  process.on('message', (msg) => { if (msg === 'shutdown') shutdown('pm2 shutdown'); });
+
+  // A bug in one handler shouldn't take the whole bot down.
+  process.on('unhandledRejection', (reason) => console.error('[unhandledRejection]', reason));
+  process.on('uncaughtException', (err) => {
+    console.error('[uncaughtException]', err);
+    // State may be broken after an uncaught exception, so exit and let pm2 restart cleanly.
+    process.exit(1);
+  });
+}

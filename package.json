@@ -1,0 +1,20 @@
+{
+  "name": "outpost-modbot",
+  "version": "1.0.0",
+  "description": "Moderation bot for Outpost (Fluxer)",
+  "main": "src/index.js",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "node --env-file=.env src/index.js",
+    "test": "node --test test/"
+  },
+  "engines": {
+    "node": ">=22"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.15.0",
+    "@fluxerjs/core": "^3.4.0",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,128 @@
+# Outpost Mod Bot
+
+A moderation and community bot for Outpost (Fluxer).
+
+1. **Automod** removes spam, mass mentions, invite links to other servers, banned words and
+   all-caps, in new *and edited* messages. Spam and mass mentions also get a 10 minute timeout.
+   Optional **AI review** (Claude Haiku 5.5) flags harmful messages for a human. All go to `#automod-log`.
+2. **Staff commands** with numbered cases (see the table below). Every action is a case in `#logs`.
+3. **Joins and leaves**: auto **Member** role, welcome/goodbye in `#hangout` (no goodbye for kicks
+   and bans), account-age flags for new accounts, and a raid alert (8+ joins in 30s pings Moderators).
+4. **Server logging** to `#logs`: message edits and deletes (with the text), server changes from the
+   activity log *with who made them*, and voice joins, leaves and moves.
+5. **Self-assign roles**: `!rolemenu` posts a react-for-role menu (Twitch, YouTube, Free Games,
+   Giveaways, Server Updates, Polls) and creates any missing roles.
+6. **Fun**: ⭐ starboard (3 stars → `#starboard`), giveaways, `!serverinfo`, `!userinfo`.
+
+Owner, Admin, Moderator and Bot roles are never touched by automod. `!help` lists only the
+commands the person asking can use.
+
+## Commands
+
+| Command | Who | What |
+|---|---|---|
+| `!help`, `!serverinfo`, `!userinfo [@user]` | everyone | info |
+| `!warn`, `!warnings`, `!clearwarns`, `!timeout`, `!untimeout`, `!history`, `!case` | Time out members (Admin, Moderator) | warnings, timeouts, case records |
+| `!mute @user [10m]`, `!unmute` | Manage roles (Admin) | Muted role, optional duration |
+| `!kick` | Kick members (Admin, Moderator) | kick |
+| `!ban`, `!unban` | Ban members (Admin) | ban |
+| `!purge 20` | Manage messages (Admin, Moderator) | bulk delete |
+| `!giveaway 1h 1 Prize`, `!gend id`, `!greroll id` | Manage messages | giveaways (react 🎉 to enter) |
+| `!rolemenu` | Manage roles | post the role menu in the current channel |
+
+A moderator can't act on anyone whose highest role is the same as or above their own.
+
+Warnings add up: **3 warnings** gives an automatic 1 hour timeout, **5 warnings** kicks the
+member. Change these in `config.json`.
+
+## Setup
+
+### 1. Create the bot account in Outpost
+
+1. In Outpost, open **User settings → Developer → Applications → Create application**.
+2. Name it (for example "Outpost Guard") and add a bot user to it.
+3. Copy the **bot token**. Treat it like a password: anyone with it controls the bot.
+4. Use the application's invite/OAuth link to add the bot to **Test Server**.
+
+### 2. Give the bot a role it can use
+
+The bot can only act on members whose roles sit **below** its own role, and it needs these
+permissions: **Manage roles, Kick members, Ban members, Time out members, Manage messages,
+View channel, Send messages, Embed links**.
+
+In Test Server:
+
+1. Give the bot the **Bot** role.
+2. Turn those permissions on for the **Bot** role.
+3. Drag **Bot** above **Trusted** in the role list (just under Moderator). Right now Bot is at
+   the bottom, where it can't moderate anyone or give out the Member role.
+4. `#logs` and `#automod-log` are in the private Mod/Admin category. Add a **Bot** override there
+   that allows **View channel**, the same way Admin and Moderator have one.
+
+### 3. Run it
+
+Needs Node.js 22 or newer.
+
+```powershell
+npm install
+copy .env.example .env
+notepad .env
+npm start
+```
+
+In `.env`, replace `paste-your-bot-token-here` with the token. You should see
+`Logged in as <bot name>. Watching 1 server(s).` Type `!help` in Outpost to check.
+
+### 4. Keep it running
+
+The bot runs under **pm2**, using the settings in `ecosystem.config.cjs`. pm2 restarts it if it
+crashes, and a Windows Task Scheduler task called **PM2 Resurrect** runs `pm2 resurrect` 30
+seconds after you log in, so it comes back after a reboot.
+
+| Task | Command |
+|---|---|
+| Status | `pm2 ls` |
+| Live logs | `pm2 logs modbot` |
+| Restart (after editing `config.json` or `.env`) | `pm2 restart modbot` |
+| Stop | `pm2 stop modbot` |
+| Start from scratch | `pm2 start ecosystem.config.cjs` then `pm2 save` |
+
+Logs are also written to `logs/out.log` and `logs/error.log`.
+
+The bot only runs while your PC is on and you're logged in. For 24/7 uptime, run it on the same
+server as Outpost instead.
+
+## Settings (`config.json`)
+
+| Setting | Default | What it does |
+|---|---|---|
+| `prefix` | `!` | Command prefix |
+| `autoRole` | `true` | Give new members the Member role |
+| `welcome.enabled` | `true` | Post a welcome message when someone joins |
+| `welcome.channel` / `rulesChannel` | `hangout` / `rules` | Where the welcome goes, and which channel `{rules}` links to |
+| `welcome.message` | see file | Text with `{user}`, `{username}`, `{server}`, `{count}`, `{rules}` |
+| `goodbye.enabled` / `channel` | `true` / `hangout` | Post a goodbye when someone leaves on their own. Kicks and bans are skipped (manual kicks need the Bot role's "View activity log" permission) |
+| `goodbye.message` | see file | Text with `{username}`, `{server}`, `{count}` |
+| `automod.spam` | 5 msgs / 5 s, 3 repeats | Flood and repeat limits, and the timeout length |
+| `automod.maxMentions` | 5 | Most people/roles one message may mention |
+| `automod.blockInvites` | `true` | Delete invite links to other servers |
+| `automod.allowedInviteHosts` | Outpost | Invite links that are always allowed |
+| `automod.capsPercent` / `capsMinLength` | 80% / 15 letters | All-caps filter |
+| `automod.bannedWords` | empty | Words or phrases to delete (whole words only) |
+| `warnings.timeoutAt` / `kickAt` | 3 / 5 | Automatic penalties for repeat warnings |
+| `ai.enabled` | `true` | AI moderation (needs `ANTHROPIC_API_KEY` in `.env`). Report-only: flags go to `#automod-log`, nothing is deleted |
+| `ai.model` | `claude-haiku-5-5` | Claude model that reviews messages |
+| `ai.reportMinSeverity` | `low` | Lowest severity to report (`low`, `medium`, `high`) |
+| `ai.minLength` | 4 | Shorter messages (and ones with no letters) are never sent to the AI |
+| `ai.maxChecksPerDay` | 5000 | Hard daily cap on AI checks, to keep costs predictable |
+| `channels.modLog` / `automodLog` | `logs` / `automod-log` | Channel names for the logs |
+
+Restart the bot after changing settings. Warnings are saved in `data/warnings.json`.
+
+## Tests
+
+```powershell
+npm test
+```
+
+Runs the automod rules and the warning store offline, without connecting to Outpost.

@@ -1,0 +1,173 @@
+// Fun extras: starboard, giveaways, !serverinfo and !userinfo.
+import { join } from 'node:path';
+import { Events } from '@fluxerjs/core';
+import { JsonFile } from '../jsonfile.js';
+import { GiveawayStore, pickWinners } from '../giveaway.js';
+import { parseDuration, formatDuration } from '../automod.js';
+import { accountAgeDays, formatAge } from '../raid.js';
+
+export function setupFun(ctx) {
+  const { client, config, PermissionFlags: P } = ctx;
+  const FUN = 'Fun';
+  const dateOnly = (d) => (d ? new Date(d).toISOString().slice(0, 10) : 'unknown');
+
+  // ---------- info commands ----------
+
+  ctx.command({
+    name: 'serverinfo', category: FUN, usage: 'serverinfo', description: 'facts about this server',
+    run: async ({ message, guild }) => {
+      const channels = [...guild.channels.values()];
+      const emojis = [...guild.emojis.values()];
+      await message.reply({ embeds: [ctx.embed('fun', `🐼 ${guild.name}`, [
+        ['Owner', `<@${guild.ownerId}>`],
+        ['Members', guild.memberCount ?? '?'],
+        ['Created', dateOnly(guild.createdAt)],
+        ['Channels', `${channels.filter((c) => c.type !== 4).length} (${channels.filter((c) => c.type === 4).length} categories)`],
+        ['Roles', guild.roles.size - 1],
+        ['Emojis', `${emojis.length} (${emojis.filter((e) => e.animated).length} animated)`],
+      ])] });
+    },
+  });
+
+  ctx.command({
+    name: 'userinfo', category: FUN, usage: 'userinfo [@user]', description: 'facts about a member',
+    run: async ({ message, guild, moderator, args }) => {
+      const id = ctx.targetId(message, args[0]) ?? message.author.id;
+      const member = await guild.members.resolve(id).catch(() => null);
+      if (!member) return message.reply("That user isn't in this server.");
+      const roles = [...member.roles.cache.values()].filter((r) => r.name !== '@everyone').sort((a, b) => b.position - a.position);
+      const fields = [
+        ['Member', `<@${member.id}> ${member.user.username}`],
+        ['Account age', formatAge(accountAgeDays(member.id))],
+        ['Joined', dateOnly(member.joinedAt)],
+        ['Roles', roles.length ? roles.map((r) => `<@&${r.id}>`).join(' ') : 'none'],
+      ];
+      // Staff also see the member's moderation record.
+      if (moderator.permissions.has(P.ModerateMembers) && ctx.cases) {
+        fields.push(['Cases', `${ctx.cases.forUser(guild.id, member.id).length} (see \`${config.prefix}history\`)`]);
+        fields.push(['Warnings', ctx.warnings.list(guild.id, member.id).length]);
+      }
+      await message.reply({ embeds: [ctx.embed('fun', `👤 ${member.displayName ?? member.user.username}`, fields)] });
+    },
+  });
+
+  // ---------- starboard ----------
+
+  const star = config.starboard;
+  if (star?.enabled) {
+    const posted = new JsonFile(join(ctx.dataDir, 'starboard.json'), {}); // original message id -> starboard message id
+
+    client.on(Events.MessageReactionAdd, async (p) => {
+      if (p.emoji.name !== star.emoji || !p.reaction?.guildId) return;
+      const guild = client.guilds.get(p.reaction.guildId);
+      const board = guild && ctx.findChannel(guild, star.channel);
+      if (!board || p.channelId === board.id) return;
+      try {
+        const msg = p.message ?? (await p.reaction.fetchMessage());
+        if (msg.author.bot || p.reaction.count < star.threshold) return;
+        const header = `${star.emoji} **${p.reaction.count}** · <#${msg.channelId}>`;
+        const existing = posted.data[msg.id];
+        if (existing) {
+          const old = await client.channels.fetchMessage(board.id, existing).catch(() => null);
+          if (old) await old.edit({ content: header });
+          return;
+        }
+        const embed = ctx.card({
+          kind: 'update', title: `⭐ From #${guild.channels.get(msg.channelId)?.name ?? 'a channel'}`, author: msg.author,
+          summary: `${msg.content?.slice(0, 3800) || '*(no text)*'}\n\n${ctx.jumpLink(guild.id, msg.channelId, msg.id)}`,
+          footer: `Message ID ${msg.id}`,
+        });
+        const image = [...(msg.attachments?.values?.() ?? [])].find((a) => /image/.test(a.contentType ?? a.content_type ?? ''));
+        if (image) embed.setImage(image.url);
+        const sent = await client.channels.send(board.id, { content: header, embeds: [embed] });
+        posted.data[msg.id] = sent.id;
+        posted.save();
+      } catch (err) {
+        console.warn(`[starboard] ${err.message}`);
+      }
+    });
+  }
+
+  // ---------- giveaways ----------
+
+  const giveaways = new GiveawayStore(join(ctx.dataDir, 'giveaways.json'));
+  const GIFT = '🎉';
+  const timers = new Map();
+
+  function giveawayEmbed(g, { ended = false, winners = [] } = {}) {
+    const lines = ended
+      ? [`**Winner${winners.length === 1 ? '' : 's'}:** ${winners.length ? winners.map((u) => `<@${u.id}>`).join(', ') : 'nobody entered 😢'}`]
+      : [`React with ${GIFT} to enter!`, `**Winners:** ${g.winnerCount}`, `**Ends:** in ${formatDuration(Math.max(g.endAt - Date.now(), 1000))}`];
+    return ctx.embed(ended ? 'info' : 'fun', `${GIFT} ${g.prize}`, []).setDescription(`${lines.join('\n')}\nHosted by <@${g.hostId}>`);
+  }
+
+  async function finish(g, { reroll = false } = {}) {
+    clearTimeout(timers.get(g.messageId));
+    const msg = await client.channels.fetchMessage(g.channelId, g.messageId).catch(() => null);
+    if (!msg) return null;
+    const users = [];
+    let after;
+    do {
+      const page = await msg.fetchReactionUsersPage(GIFT, { limit: 100, after });
+      users.push(...page.users);
+      after = page.hasMore ? page.nextAfter : null;
+    } while (after);
+    const winners = pickWinners(users, g.winnerCount);
+    giveaways.markEnded(g.messageId, winners.map((u) => u.id));
+    await msg.edit({ embeds: [giveawayEmbed(g, { ended: true, winners })] }).catch(() => {});
+    const text = winners.length
+      ? `${GIFT} ${reroll ? 'New winner' : 'Congratulations'} ${winners.map((u) => `<@${u.id}>`).join(', ')}! You won **${g.prize}**!`
+      : `${GIFT} Nobody entered the **${g.prize}** giveaway.`;
+    await client.channels.send(g.channelId, text);
+    return winners;
+  }
+
+  function schedule(g) {
+    const delay = Math.min(Math.max(g.endAt - Date.now(), 0), 2 ** 31 - 1);
+    timers.set(g.messageId, setTimeout(() => {
+      // setTimeout caps at ~24.8 days, so long giveaways re-check until they're actually due.
+      if (Date.now() < g.endAt) return schedule(g);
+      finish(g).catch((e) => console.warn(`[giveaway] ${e.message}`));
+    }, delay));
+  }
+
+  ctx.command({
+    name: 'giveaway', category: FUN, perm: P.ManageMessages, usage: 'giveaway 1h 1 Prize name', description: 'start a giveaway here (duration, winners, prize)',
+    run: async ({ message, args }) => {
+      const ms = parseDuration(args[0]);
+      const winnerCount = Number(args[1]);
+      const prize = args.slice(2).join(' ');
+      if (!ms || !Number.isInteger(winnerCount) || winnerCount < 1 || winnerCount > 20 || !prize) {
+        return message.reply(`Usage: \`${config.prefix}giveaway 1h 1 Steam key\` (duration, number of winners 1-20, prize)`);
+      }
+      const g = { channelId: message.channelId, hostId: message.author.id, prize, winnerCount, endAt: Date.now() + ms, ended: false };
+      const sent = await client.channels.send(message.channelId, { embeds: [giveawayEmbed(g)] });
+      await sent.react(GIFT).catch(() => {});
+      g.messageId = sent.id;
+      giveaways.add(g);
+      schedule(g);
+      ctx.markBotDeleted(message.id);
+      await message.delete().catch(() => {});
+    },
+  });
+
+  ctx.command({
+    name: 'gend', category: FUN, perm: P.ManageMessages, usage: 'gend messageID', description: 'end a giveaway now',
+    run: async ({ message, args }) => {
+      const g = giveaways.get(args[0]);
+      if (!g || g.ended) return message.reply('No running giveaway with that message ID.');
+      await finish(g);
+    },
+  });
+
+  ctx.command({
+    name: 'greroll', category: FUN, perm: P.ManageMessages, usage: 'greroll messageID', description: 'pick new winners for an ended giveaway',
+    run: async ({ message, args }) => {
+      const g = giveaways.get(args[0]);
+      if (!g || !g.ended) return message.reply('No ended giveaway with that message ID.');
+      await finish(g, { reroll: true });
+    },
+  });
+
+  client.on(Events.Ready, () => giveaways.running().forEach(schedule));
+}
