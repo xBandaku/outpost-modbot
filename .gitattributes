@@ -1,0 +1,8 @@
+# Store and check out text files with LF everywhere: the bot runs on Linux (Docker/VPS) and Windows,
+# and shell scripts break with CRLF. Stops git's "LF will be replaced by CRLF" warnings on Windows.
+* text=auto eol=lf
+*.sh text eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.woff2 binary

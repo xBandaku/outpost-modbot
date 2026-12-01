@@ -66,13 +66,23 @@ export function setupHealth(ctx) {
     crashReported = true;
     const downFrom = previous.lastBeat ?? previous.startedAt;
     const gap = downFrom ? Date.now() - downFrom : null;
+    const ago = gap ? ` about **${formatDuration(Math.max(60e3, Math.round(gap / 60e3) * 60e3))}** ago` : '';
+    const cause = previous.lastError ? `Last error: \`${String(previous.lastError).split('\n')[0].replace(/`/g, "'").slice(0, 300)}\`` : null;
+    const where = 'Details are in the bot log (`pm2 logs modbot` on a PC, `docker logs outpost-headbot` on the VPS).';
+    state.data.lastError = null;
+    state.save();
     for (const g of ctx.guildList()) {
       const guild = await loaded(g);
       await ctx.log(guild, config.channels.automodLog, ctx.card({
         kind: 'danger', title: '⚠️ Bot restarted after a crash',
-        summary: `Outpost Head Bot stopped unexpectedly${gap ? ` about **${formatDuration(Math.max(60e3, Math.round(gap / 60e3) * 60e3))}** ago` : ''} and has restarted.`,
-        details: ['Messages sent while it was down were not checked by automod or logged.', 'Details are in the bot log (`docker logs outpost-headbot` on the server).'],
+        summary: `Outpost Head Bot stopped unexpectedly${ago} and has restarted.`,
+        details: [cause, 'Messages sent while it was down were not checked by automod or logged.', where].filter(Boolean),
       }));
+    }
+    // Bot owners also get a DM, so a crash is noticed even if nobody reads the log channel.
+    for (const id of ctx.botOwnerIds?.() ?? []) {
+      const user = await client.users?.resolve?.(id).catch(() => null);
+      await user?.send?.(`⚠️ **Outpost Head Bot restarted after a crash**${ago ? ` (it went down${ago})` : ''}.${cause ? `\n${cause}` : ''}\n${where}`).catch(() => {});
     }
   });
 
@@ -95,6 +105,8 @@ export function setupHealth(ctx) {
   process.on('unhandledRejection', (reason) => console.error('[unhandledRejection]', reason));
   process.on('uncaughtException', (err) => {
     console.error('[uncaughtException]', err);
+    // Remember what killed us, so the "restarted after a crash" notice can say why.
+    try { state.data.lastError = String(err?.message ?? err).slice(0, 500); state.save(); } catch { /* best effort */ }
     // State may be broken after an uncaught exception, so exit and let pm2 restart cleanly.
     process.exit(1);
   });
