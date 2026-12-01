@@ -52,8 +52,36 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
       return Math.max(0, ...[...member.roles.cache.values()].map((r) => r.position));
     },
 
+    /**
+     * Bot owners (BOT_OWNER_IDS in .env, comma-separated, plus config.botOwners) rank above every
+     * permission: they can run any command on any server, including owner-only ones, and automod skips them.
+     */
+    botOwnerIds() {
+      const fromEnv = (process.env.BOT_OWNER_IDS ?? '').split(/[\s,]+/);
+      return new Set([...fromEnv, ...(config.botOwners ?? [])].map(String).filter((id) => /^\d{5,}$/.test(id)));
+    },
+    isBotOwner(userOrMember) {
+      const id = userOrMember?.id ?? userOrMember?.user?.id ?? userOrMember;
+      return !!id && ctx.botOwnerIds().has(String(id));
+    },
+    /** Has this Outpost permission, or is a bot owner (who has them all). */
+    hasPerm(member, bit) {
+      if (!member) return false;
+      if (ctx.isBotOwner(member)) return true;
+      return !!member.permissions?.has?.(bit);
+    },
+    /** May this member run this command? perm 'owner' = bot owners only. */
+    canUse(member, command) {
+      if (!command?.perm) return true;
+      if (ctx.isBotOwner(member)) return true;
+      // No bot owners set (e.g. a fresh install): owner-only commands fall back to the server owner, so they're never locked away.
+      if (command.perm === 'owner') return ctx.botOwnerIds().size === 0 && !!member?.guild && member.guild.ownerId === member.id;
+      return !!member?.permissions?.has?.(command.perm);
+    },
+
     isExempt(member) {
       if (!member) return false;
+      if (ctx.isBotOwner(member)) return true;
       if (member.guild.ownerId === member.id) return true;
       if (member.permissions.has(PermissionFlags.Administrator)) return true;
       const exempt = config.roles.exempt.map((n) => n.toLowerCase());
@@ -160,7 +188,7 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
     async canAct(guild, moderator, target, capability) {
       if (target.id === moderator.id) return "You can't do that to yourself.";
       if (target.id === guild.ownerId) return "You can't do that to the server owner.";
-      if (moderator.id !== guild.ownerId && ctx.highestPosition(target) >= ctx.highestPosition(moderator)) {
+      if (moderator.id !== guild.ownerId && !ctx.isBotOwner(moderator) && ctx.highestPosition(target) >= ctx.highestPosition(moderator)) {
         return `${target.user.username}'s highest role is the same as or above yours.`;
       }
       if (!guild.members.me) await guild.members.fetchMe();

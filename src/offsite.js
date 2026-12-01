@@ -61,10 +61,18 @@ export function s3Client({ endpoint, bucket, region = 'auto', accessKeyId, secre
   };
 }
 
+/**
+ * Which tar to run. On Windows, use the built-in System32 tar (bsdtar): Git's GNU tar is often first in PATH
+ * and reads "C:\..." as a remote host called "C", so archives failed with "Cannot connect to C".
+ */
+export function tarCommand(platform = process.platform, env = process.env) {
+  return platform === 'win32' ? join(env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+}
+
 /** Packs a backup folder into <tmp>/headbot-data-<folder>.tar.gz. */
 export async function packFolder(folder, { outDir = tmpdir(), exec = run } = {}) {
   const out = join(outDir, `headbot-data-${basename(folder)}.tar.gz`);
-  await exec('tar', ['-czf', out, '-C', dirname(folder), basename(folder)]);
+  await exec(tarCommand(), ['-czf', out, '-C', dirname(folder), basename(folder)]);
   return out;
 }
 

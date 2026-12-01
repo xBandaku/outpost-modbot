@@ -81,7 +81,7 @@ export function setupBackup(ctx, { projectRoot = dirname(ctx.dataDir), upload = 
   setTimeout(() => tick().catch(() => {}), 2 * 60e3).unref(); // catch up if the PC was off at 3am
 
   ctx.command({
-    name: 'backup', category: 'Setup', perm: P.ManageGuild, usage: 'backup', description: 'back up the bot\'s data right now',
+    name: 'backup', category: 'Setup', perm: 'owner', usage: 'backup', description: 'back up the bot\'s data right now',
     run: async ({ message }) => {
       try {
         const r = backupNow();

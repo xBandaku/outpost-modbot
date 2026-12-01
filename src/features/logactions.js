@@ -46,7 +46,7 @@ export function setupLogActions(ctx) {
     try {
       const moderator = await guild.members.resolve(p.userId).catch(() => null);
       const def = ACTIONS[emoji];
-      if (!moderator || !moderator.permissions.has(P[def.perm])) {
+      if (!moderator || !ctx.hasPerm(moderator, P[def.perm])) {
         await undoReaction();
         return say(`<@${p.userId}> you don't have permission to do that.`);
       }

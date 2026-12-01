@@ -220,7 +220,7 @@ export function setupFreeGames(ctx, { fetchFn } = {}) {
     description: 'games free to keep right now (and next on Epic); staff: check now, pick stores, post the ping-role menu',
     run: async ({ message, guild, args, moderator }) => {
       const sub = args[0]?.toLowerCase();
-      const staff = moderator?.permissions?.has?.(PermissionFlags.ManageGuild);
+      const staff = ctx.hasPerm(moderator, PermissionFlags.ManageGuild);
       if (['check', 'stores', 'roles'].includes(sub) && !staff) return message.reply('Only staff with **Manage Server** can do that.');
       if (sub === 'check') {
         const n = await ctx.withGuild(guild, async () => { await refresh(); return postFor(guild, latest.offers); });

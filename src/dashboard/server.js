@@ -75,7 +75,8 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
     const hit = permCache.get(key);
     if (hit && now() - hit.at < 60e3) return hit.ok;
     let ok = false;
-    if (guild.ownerId && guild.ownerId === session.user.id) ok = true;
+    if (ctx.isBotOwner?.(session.user.id)) ok = true; // bot owners outrank every server permission
+    else if (guild.ownerId && guild.ownerId === session.user.id) ok = true;
     else {
       try {
         const member = await guild.members.fetch(session.user.id, { force: true });

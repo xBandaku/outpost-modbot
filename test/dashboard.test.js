@@ -165,7 +165,8 @@ test('helpers: escaping template, safe markdown, session key file is private', (
   const dir = mkdtempSync(join(tmpdir(), 'modbot-key-'));
   const k = sessionSecret(dir);
   assert.equal(sessionSecret(dir), k, 'kept across restarts');
-  assert.equal(statSync(join(dir, 'dashboard-secret.key')).mode & 0o777, 0o600);
+  // Windows has no Unix file modes (chmod only toggles read-only), so this only means something elsewhere.
+  if (process.platform !== 'win32') assert.equal(statSync(join(dir, 'dashboard-secret.key')).mode & 0o777, 0o600);
 });
 
 test('Add-feed channel pickers: required placeholder, sensible preselection, server-side check', async (t) => {

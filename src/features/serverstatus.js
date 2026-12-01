@@ -158,7 +158,7 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
     run: async ({ message, guild, args, moderator }) => {
       const sub = args[0]?.toLowerCase();
       const entry = g(guild.id);
-      const staff = moderator?.permissions?.has?.(PermissionFlags.ManageGuild);
+      const staff = ctx.hasPerm(moderator, PermissionFlags.ManageGuild);
       if (['add', 'remove', 'panel'].includes(sub) && !staff) return message.reply('Only staff with **Manage Server** can do that.');
       if (sub === 'add') {
         // !status add ARK PvE a2s 1.2.3.4:27015   (name may be several words; type and address come last)

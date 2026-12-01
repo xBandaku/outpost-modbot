@@ -196,7 +196,8 @@ test('bug: two quick ticket reactions opened two tickets', async () => {
 
 test('bug: a Windows backup path was glued onto the working folder on Linux; Docker restore text', () => {
   assert.equal(backupDir('C:\\Users\\x\\OneDrive\\Bot', { projectRoot: '/p' }), 'C:\\Users\\x\\OneDrive\\Bot');
-  assert.equal(backupDir('/srv/backups/headbot', { projectRoot: '/p' }), '/srv/backups/headbot');
+  // A POSIX path only stays as-is on Linux/macOS; Windows has no such absolute path (use BACKUP_DIR there).
+  if (process.platform !== 'win32') assert.equal(backupDir('/srv/backups/headbot', { projectRoot: '/p' }), '/srv/backups/headbot');
   const data = tmp();
   const dest = tmp();
   runBackup({ dataDir: data, destDir: dest, keep: 3 });

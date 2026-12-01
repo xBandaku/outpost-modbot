@@ -317,7 +317,7 @@ export function setupModeration(ctx) {
       const existing = cases.get(guild.id, id);
       if (!existing) return message.reply('No case with that number.');
       // Mods can fix their own cases; changing someone else's needs Manage server.
-      if (existing.moderatorId !== moderator.id && !moderator.permissions.has(P.ManageGuild)) {
+      if (existing.moderatorId !== moderator.id && !ctx.hasPerm(moderator, P.ManageGuild)) {
         return message.reply(`Case #${id} was made by <@${existing.moderatorId}>. Only they (or someone with Manage server) can change it.`);
       }
       const { old } = cases.editReason(guild.id, id, text, moderator.id);

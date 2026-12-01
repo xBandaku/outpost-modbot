@@ -99,7 +99,7 @@ export function setupTools(ctx, { configPath }) {
   });
 
   ctx.command({
-    name: 'reload', category: 'Setup', perm: P.ManageGuild, usage: 'reload', description: 'apply config.json changes without restarting',
+    name: 'reload', category: 'Setup', perm: 'owner', usage: 'reload', description: 'apply config.json changes without restarting',
     run: async ({ message }) => {
       let fresh;
       try {

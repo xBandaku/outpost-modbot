@@ -53,7 +53,7 @@ test('rclone upload: copyto, lsf, deletefile of the oldest; archive temp file cl
   const realExec = (await import('node:child_process')).execFile;
   const exec = (cmd, args, opts) => new Promise((resolve, reject) => {
     calls.push([cmd, ...args]);
-    if (cmd === 'tar') { archivePath = args[1]; return realExec(cmd, args, (e) => (e ? reject(e) : resolve({ stdout: '' }))); }
+    if (/(^|[\\/])tar(\.exe)?$/i.test(cmd)) { archivePath = args[1]; return realExec(cmd, args, (e) => (e ? reject(e) : resolve({ stdout: '' }))); }
     if (args[0] === 'lsf') return resolve({ stdout: 'headbot-data-2026-11-30_0300.tar.gz\nheadbot-data-2026-12-01_0300.tar.gz\nother.zip\n' });
     assert.equal(opts.env.RCLONE_CONFIG, '/app/rclone/rclone.conf');
     resolve({ stdout: '' });

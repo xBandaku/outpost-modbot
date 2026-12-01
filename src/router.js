@@ -11,7 +11,8 @@ export function setupRouter(ctx) {
     const slash = config.slashCommands !== false && !CLIENT_SLASH.has(c.name) && config.prefix !== '/';
     const lines = [`**${config.prefix}${c.usage}**`, c.description ? `${c.description[0].toUpperCase()}${c.description.slice(1)}.` : null];
     if (slash) lines.push(`Also works as \`/${c.usage}\`.`);
-    if (c.perm) lines.push(`🔒 Needs the **${permName(c.perm)}** permission.`);
+    if (c.perm === 'owner') lines.push('🔒 Bot owners only.');
+    else if (c.perm) lines.push(`🔒 Needs the **${permName(c.perm)}** permission.`);
     return lines.filter(Boolean).join('\n');
   }
   function permName(bit) {
@@ -31,7 +32,7 @@ export function setupRouter(ctx) {
       }
       const byCategory = new Map();
       for (const c of ctx.commands.values()) {
-        if (c.perm && !moderator.permissions.has(c.perm)) continue; // only show what this person can use
+        if (!ctx.canUse(moderator, c)) continue; // only show what this person can use
         if (!byCategory.has(c.category)) byCategory.set(c.category, []);
         byCategory.get(c.category).push(`\`${config.prefix}${c.usage}\` ${c.description}`);
       }
@@ -78,7 +79,7 @@ export function setupRouter(ctx) {
       return sent;
     };
     if (secs > 0 && ad.deleteCommand) ctx.autoDelete(message, secs);
-    if (command.perm && !author.permissions.has(command.perm)) {
+    if (!ctx.canUse(author, command)) {
       return message.reply("You don't have permission to use that command.");
     }
 
@@ -102,7 +103,7 @@ export function setupRouter(ctx) {
   // this person may use. Very short or unknown words stay silent so "!!!" or "!lol" don't trigger it.
   async function suggestCommand(message, author, name) {
     if (!name || name.length < 3 || config.commandSuggestions === false) return;
-    const usable = [...ctx.commands.values()].filter((c) => !c.perm || author?.permissions?.has(c.perm)).map((c) => c.name);
+    const usable = [...ctx.commands.values()].filter((c) => ctx.canUse(author, c)).map((c) => c.name);
     const close = suggest(name, usable);
     if (!close.length) return;
     const sent = await message.reply(`Did you mean ${close.map((n) => `\`${config.prefix}${n}\``).join(', ')}? (\`${config.prefix}help ${close[0]}\` for details)`).catch(() => null);

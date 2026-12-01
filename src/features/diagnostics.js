@@ -2,7 +2,7 @@
 export function setupDiagnostics(ctx) {
   const { PermissionFlags: P } = ctx;
   ctx.command({
-    name: 'apistats', category: 'Setup', perm: P.ManageGuild, usage: 'apistats', description: 'API rate-limit queue and cache numbers',
+    name: 'apistats', category: 'Setup', perm: 'owner', usage: 'apistats', description: 'API rate-limit queue and cache numbers',
     run: async ({ message }) => {
       const s = ctx.api?.stats?.();
       if (!s) return message.reply('The request queue is not running.');
