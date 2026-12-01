@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PermissionFlags } from '@fluxerjs/core';
 import { createContext } from '../src/context.js';
-import { parseEpic, parseGamerPower, parseSteam, parseGog, mergeOffers, fetchFreeGames, gamerPowerStore, EPIC_URL, GAMERPOWER_URL } from '../src/freegames.js';
+import { parseEpic, parseGamerPower, parseSteam, parseGog, mergeOffers, fetchFreeGames, gamerPowerStore, decode, EPIC_URL, GAMERPOWER_URL } from '../src/freegames.js';
 import { setupFreeGames, freeGameCard } from '../src/features/freegames.js';
 
 const fixture = (f) => JSON.parse(readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8'));
@@ -184,4 +184,9 @@ test('!freegames upcoming previews Epic; the list links to where each game was p
   const since = w.ctx.freeGames.historySince('g1', 0);
   assert.equal(since.filter((h) => !h.upcoming).length, 3);
   assert.equal(since.filter((h) => h.upcoming).length, 1);
+});
+
+test('decode turns HTML entities into text', () => {
+  assert.equal(decode('Requires 10&nbsp;ARP &amp; a key &#39;now&#x27; &#8212; ok'), "Requires 10 ARP & a key 'now' — ok");
+  assert.equal(decode('&amp;nbsp;'), '&nbsp;');
 });

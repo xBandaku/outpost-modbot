@@ -99,6 +99,13 @@ export function storeSearch(storeId, title) {
   }[storeId] ?? `https://www.gamerpower.com/giveaways/pc/game`;
 }
 
+/** Turns HTML entities (&amp;, &nbsp;, &#39;, &#x27;...) back into characters. Store APIs send them in titles and text. */
+export const decode = (s) => s
+  .replace(/&nbsp;/g, ' ').replace(/&quot;/g, '"').replace(/&#0?39;|&apos;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>')
+  .replace(/&#x([0-9a-f]+);/gi, (_, h) => String.fromCodePoint(parseInt(h, 16)))
+  .replace(/&#(\d+);/g, (_, d) => String.fromCodePoint(Number(d)))
+  .replace(/&amp;/g, '&').trim();
+
 export function parseGamerPower(list, now = Date.now()) {
   if (!Array.isArray(list)) return [];
   const out = [];
@@ -110,12 +117,12 @@ export function parseGamerPower(list, now = Date.now()) {
     const endsAt = g.end_date && g.end_date !== 'N/A' ? Date.parse(`${g.end_date.replace(' ', 'T')}Z`) : null;
     if (endsAt && endsAt < now) continue;
     const label = g.title?.match(/\(([^)]+)\)\s*(?:key\s*)?giveaway\s*$/i)?.[1];
-    const title = String(g.title ?? '').replace(/\s*\([^)]*\)\s*(?:key\s*)?giveaway\s*$/i, '').replace(/\s*giveaway\s*$/i, '').trim();
+    const title = decode(String(g.title ?? '')).replace(/\s*\([^)]*\)\s*(?:key\s*)?giveaway\s*$/i, '').replace(/\s*giveaway\s*$/i, '').trim();
     out.push({
       key: `gp:${g.id}`, title, store: storeId === 'other' && label ? label : STORES[storeId], storeId,
       worth: parseMoney(g.worth === 'N/A' ? null : g.worth), endsAt: Number.isFinite(endsAt) ? endsAt : null,
       url: [g.open_giveaway_url, g.gamerpower_url].find((u) => u && !/\/n-a\/?$/.test(u)) ?? storeSearch(storeId, title), image: g.image || g.thumbnail || null,
-      description: g.description || null, source: 'GamerPower',
+      description: g.description ? decode(g.description) : null, source: 'GamerPower',
     });
   }
   return out;
@@ -132,7 +139,6 @@ export function parseGog(json) {
   }));
 }
 
-const decode = (s) => s.replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#0?39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').trim();
 
 /** Steam search results HTML (infinite=1 JSON): rows discounted by 100%. */
 export function parseSteam(json) {

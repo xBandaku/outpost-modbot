@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PermissionFlags as P } from '@fluxerjs/core';
 import { createContext } from '../src/context.js';
-import { setupLfg, findGameRole } from '../src/features/lfg.js';
+import { setupLfg, findGameRole, gameRoles } from '../src/features/lfg.js';
 
 const ROLES = ['⚒️ Haven Master', '🛡️ Warden', '🦋 Once Human', '🧭 Windrose', '🌿 Palworld', '🏜️ Dune: Awakening', '🦖 ARK', '🐕 WARDOGS — HellHounds', '🔔 Maintenance Alerts', '@everyone']
   .map((name, i) => ({ id: `r${i}`, name, _permissions: i < 2 ? String(P.ManageMessages) : '0' }));
@@ -60,4 +60,12 @@ test('!lfg in a plain text channel sends a message; !lfg alone lists game roles 
   const help = await w.run([]);
   assert.match(help, /Games with a role to ping: 🦋 Once Human, 🧭 Windrose, 🌿 Palworld, 🏜️ Dune: Awakening, 🦖 ARK, 🐕 WARDOGS — HellHounds/);
   assert.doesNotMatch(help, /Warden|Maintenance/);
+});
+
+test('gameRoles skips notification and member roles but keeps real games', () => {
+  const names = ['Muted', 'Member', 'Trusted', 'Twitch Ping', 'Free Games', 'Giveaways', 'Server Updates', 'Polls', 'ARK', 'Modern Warfare', 'Robocraft'];
+  const roles = names.map((name, i) => ({ id: String(i), name, _permissions: '0' }));
+  assert.deepEqual(gameRoles(roles).map((r) => r.name), ['ARK', 'Modern Warfare', 'Robocraft']);
+  assert.equal(findGameRole(roles, 'polls'), null);
+  assert.equal(findGameRole(roles, 'muted'), null);
 });
