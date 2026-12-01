@@ -139,9 +139,24 @@ export function setupSupport(ctx) {
       return;
     }
     try {
-      const channel = await client.channels.resolve(p.channelId);
-      const thread = await channel.threads.create({ name: `${cat.emoji} ${cat.name.toLowerCase()}-${safeName(user.username)}`.slice(0, THREAD_NAME_MAX), type: ChannelType.PrivateThread, invitable: false, autoArchiveDuration: 10080 });
-      await thread.members.add(user.id);
+      // Each step names itself in the error, so a permission problem says exactly what to fix.
+      const step = (label, promise) => promise.catch((err) => { throw new Error(`${label}: ${err.message}`); });
+      const channel = await step('find the panel channel', client.channels.resolve(p.channelId));
+      const thread = await step('create the private thread', channel.threads.create({ name: `${cat.emoji} ${cat.name.toLowerCase()}-${safeName(user.username)}`.slice(0, THREAD_NAME_MAX), type: ChannelType.PrivateThread, invitable: true, autoArchiveDuration: 10080 }));
+      try {
+        await thread.members.add(user.id);
+      } catch (err) {
+        // invitable must stay true: with it off, Outpost only lets thread moderators add people, and a bot
+        // can't be given that. If adding still fails, don't leave an empty thread open; send them to modmail.
+        await thread.delete?.().catch(() => thread.setArchived?.(true).catch(() => {}));
+        console.warn(`[tickets] couldn't add ${user.username} to a ticket thread (${err.message}); sent them to modmail`);
+        ctx.stat?.('ticketNoThread');
+        await user.send(
+          `Sorry, I couldn't open a private ticket for you right now.\n\n` +
+          `No problem: **just reply here** with what you need, and it goes straight to the **${guild.name}** staff team.`,
+        ).catch(() => {});
+        return;
+      }
       const intro = await client.channels.send(thread.id, {
         content: `<@${user.id}> ${pingFor(guild, cat) ?? ''}`.trim(),
         embeds: [ctx.card({

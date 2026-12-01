@@ -8,16 +8,18 @@ import { setupSupport } from '../src/features/support.js';
 
 const realConfig = JSON.parse(readFileSync(new URL('../config.json', import.meta.url), 'utf8'));
 
-function world(tickets = realConfig.tickets) {
+function world(tickets = realConfig.tickets, { addFails = false } = {}) {
   const handlers = new Map();
   const sent = [];
   const reacted = [];
   const threads = [];
+  const deleted = [];
+  const dms = [];
   const roles = [{ id: 'modRole', name: 'Moderator' }, { id: 'adminRole', name: 'Admin' }];
   const logs = { id: 'logs', name: 'logs' };
   const guild = { id: 'g', name: 'Test Server', channels: { find: (fn) => [logs].find(fn) }, roles: { find: (fn) => roles.find(fn) }, members: { get: () => null } };
-  const panelChannel = { threads: { create: async (o) => { threads.push(o); return { id: `t${threads.length}`, members: { add: async () => {} } }; } } };
-  const user = { id: '20000', username: 'member', bot: false, send: async () => {}, displayAvatarURL: () => null };
+  const panelChannel = { threads: { create: async (o) => { threads.push(o); const id = `t${threads.length}`; return { id, delete: async () => deleted.push(id), members: { add: async () => { if (addFails) throw new Error('Missing permissions'); } } }; } } };
+  const user = { id: '20000', username: 'member', bot: false, send: async (t) => dms.push(t), displayAvatarURL: () => null };
   const client = {
     on: (e, fn) => handlers.set(e, [...(handlers.get(e) ?? []), fn]),
     user: { id: 'bot', username: 'Outpost_Guard' },
@@ -34,7 +36,7 @@ function world(tickets = realConfig.tickets) {
   const reactions = handlers.get('messageReactionAdd');
   const react = async (emoji, messageId = 'msg1') => { for (const h of reactions) await h({ emoji: { name: emoji }, userId: user.id, user, messageId, channelId: 'tickets', reaction: { guildId: 'g' } }); };
   const postPanel = () => ctx.commands.get('ticketpanel').run({ message: { id: 'cmd', channelId: 'tickets', delete: async () => {} } });
-  return { react, postPanel, sent, reacted, threads };
+  return { react, postPanel, sent, reacted, threads, deleted, dms };
 }
 
 test('ticket panel lists every category and adds one reaction each', async () => {
@@ -80,4 +82,15 @@ test('reactions that are not a category, or on other messages, are ignored', asy
   await w.react('🍕');
   await w.react('🚨', 'someOtherMessage');
   assert.equal(w.threads.length, 0);
+});
+
+test('an account Outpost will not let into threads gets sent to modmail, and no empty thread is left', async () => {
+  const w = world(realConfig.tickets, { addFails: true });
+  await w.postPanel();
+  await w.react('❓');
+  assert.deepEqual(w.deleted, ['t1'], 'the empty thread is deleted');
+  assert.match(w.dms.at(-1), /reply here/);
+  assert.ok(!w.sent.some((s) => s.id === 't1'), 'no intro posted');
+  await w.react('❓');
+  assert.equal(w.threads.length, 2, 'no stuck "already have a ticket" state');
 });
