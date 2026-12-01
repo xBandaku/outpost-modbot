@@ -25,6 +25,7 @@ import { setupBackup } from './features/backup.js';
 import { setupPolls } from './features/poll.js';
 import { setupGuard } from './features/guard.js';
 import { setupReminders } from './features/remind.js';
+import { setupSelfCheck } from './features/selfcheck.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
@@ -62,6 +63,7 @@ setupBackup(ctx, { projectRoot: ROOT }); // nightly copy of data/ to OneDrive
 setupPolls(ctx); // !poll in #polls
 setupGuard(ctx); // alt detection + raid mode slowmode
 setupReminders(ctx); // !remind for staff
+setupSelfCheck(ctx); // warns in #automod-log if the bot can't post where it needs to
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
 // ---------- !help, built from every registered command ----------
