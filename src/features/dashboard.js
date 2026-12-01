@@ -24,6 +24,11 @@ export function sessionSecret(dataDir) {
 export function setupDashboard(ctx, { env = process.env, version } = {}) {
   const cfg = { ...DASHBOARD_DEFAULTS, ...(ctx.settings?.defaults?.dashboard ?? ctx.config.dashboard ?? {}) };
   if (!cfg.enabled) return null;
+  // Per-machine overrides from .env, so a PC and a VPS can share one config.json with different addresses/apps.
+  if (env.DASHBOARD_PUBLIC_URL?.trim()) cfg.publicUrl = env.DASHBOARD_PUBLIC_URL.trim();
+  if (env.DASHBOARD_HOST?.trim()) cfg.host = env.DASHBOARD_HOST.trim();
+  if (env.DASHBOARD_PORT?.trim()) cfg.port = Number(env.DASHBOARD_PORT);
+  if (env.DASHBOARD_CLIENT_ID?.trim()) cfg.clientId = env.DASHBOARD_CLIENT_ID.trim();
   const publicUrl = cfg.publicUrl.replace(/\/$/, '');
   let pkgVersion = version;
   try { pkgVersion ??= JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version; } catch { /* unknown */ }

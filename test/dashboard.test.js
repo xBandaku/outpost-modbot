@@ -9,7 +9,7 @@ import { Settings } from '../src/settings.js';
 import { setupSettingsAudit } from '../src/features/settingsaudit.js';
 import { createDashboard } from '../src/dashboard/server.js';
 import { createOAuth } from '../src/dashboard/oauth.js';
-import { sessionSecret } from '../src/features/dashboard.js';
+import { sessionSecret, setupDashboard } from '../src/features/dashboard.js';
 import { html, raw } from '../src/dashboard/html.js';
 import { md } from '../src/dashboard/views.js';
 
@@ -189,4 +189,17 @@ test('Add-feed channel pickers: required placeholder, sensible preselection, ser
   const csrf = /name="csrf" value="([^"]+)"/.exec(again.text)[1];
   const r = await w.req('/g/100/rss/add', { method: 'POST', form: { csrf, url: 'https://example.com/feed.xml', channel: '' } });
   assert.match(decodeURIComponent(r.location), /\/g\/100\/rss\?err=choose a channel for the feed/);
+});
+
+test('setupDashboard: .env overrides the shared config (public URL, host, port, client id)', async (t) => {
+  const dataDir = mkdtempSync(join(tmpdir(), 'modbot-dash-env-'));
+  const ctx = { config: { dashboard: { enabled: true, publicUrl: 'https://vps.example', host: '0.0.0.0', clientId: 'vps-app' } },
+    client: { user: { id: 'bot' }, on() {} }, appUrl: 'https://outpost.example', dataDir };
+  const env = { DASHBOARD_PUBLIC_URL: 'http://localhost:8787/', DASHBOARD_HOST: '127.0.0.1', DASHBOARD_PORT: '0', DASHBOARD_CLIENT_ID: 'pc-app', DASHBOARD_CLIENT_SECRET: 's' };
+  setupDashboard(ctx, { env, version: '1' });
+  t.after(() => ctx.dashboard.server.close());
+  await new Promise((r) => ctx.dashboard.server.listening ? r() : ctx.dashboard.server.once('listening', r));
+  assert.equal(ctx.dashboard.publicUrl, 'http://localhost:8787');
+  assert.equal(ctx.dashboard.server.address().address, '127.0.0.1');
+  assert.match(ctx.dashboard.oauth.authorizeUrl?.('st', 'ch') ?? JSON.stringify(ctx.dashboard.oauth), /pc-app/);
 });
