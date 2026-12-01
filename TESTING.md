@@ -103,6 +103,16 @@ If a step fails, note the step number and copy the last lines of `pm2 logs modbo
 39. [ ] `!backup` replies "Backed up N files". A new dated folder appears in `OneDrive\Backups\outpost-modbot`.
 40. [ ] `!help` with your account lists all commands; `!help` with the alt lists only member commands.
 
+## 13. Per-server settings and the punishment ladder
+
+41. [ ] `!settings` lists every setting; `!set maxmentions 6` then `!set maxmentions reset` changes and restores it.
+42. [ ] `!setup` says "Nothing was missing" on this server (or lists what it created).
+43. [ ] `!punishment 2 mute 10m`, then `!warn @alt` twice: the second warning says "automatic **mute for 10m**".
+        `!punishments` shows the ladder; `!punishment 2 none` removes that step again.
+44. [ ] `!pardon @alt` removes the latest warning; `!warnings @alt` shows one fewer.
+45. [ ] With the alt, post `@everyone hello`: it's deleted as **Mass ping attempt**.
+46. [ ] `!softban @alt test`: the alt is removed, its recent messages vanish, and it can rejoin with the invite.
+
 ## Clean up
 
 - [ ] `!clearwarns @alt` and, if you like, remove the alt from the server.

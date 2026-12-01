@@ -2,8 +2,9 @@
 
 A moderation and community bot for Outpost (Fluxer).
 
-1. **Automod** removes spam, mass mentions, **scam links**, invite links to other servers, banned words and
-   all-caps, in new *and edited* messages. Spam, mass mentions and scam links also get a 10 minute timeout.
+1. **Automod** removes spam, mass mentions, `@everyone` attempts, walls of text (`automod.maxLines`),
+   **scam links**, invite links to other servers, banned words and all-caps, in new *and edited* messages.
+   Optional **dehoisting** (`!set dehoist on`, needs Manage nicknames) renames names that start with `!` etc. Spam, mass mentions and scam links also get a 10 minute timeout.
    **Link scanning** checks every link against a community list of ~22,000 known phishing domains
    (downloaded every 12h, cached in `data/scam-domains.json`) and also catches brand-new scams offline:
    misspelled lookalikes (`dlscord.com`, `steamcommunlty.com`), real brand names next to bait words
@@ -99,6 +100,9 @@ Ban appeals go to the server that banned them.
 | `!note @user text`, `!reason 12 new reason` | Time out members (Admin, Moderator) | staff-only note on a record (no punishment, not sent to them); fix a case's reason. Editing someone else's case needs Manage server; old reasons are kept and shown in `!case` |
 | `!mute @user [10m]`, `!unmute` | Manage roles (Admin) | Muted role, optional duration |
 | `!kick` | Kick members (Admin, Moderator) | kick |
+| `!softban @user reason` | Ban members | kick and delete their last day of messages; they can rejoin |
+| `!pardon @user [n] reason`, `!punishments` | Time out members | remove latest warnings; show the punishment ladder |
+| `!settings`, `!set <name> <value>`, `!setup`, `!punishment` | Manage server | this server's settings, first-time setup, punishment ladder |
 | `!accept [note]`, `!deny [reason]` | Ban members (Admin) | decide a ban appeal (inside its thread) |
 | `!ban @user [7d] reason`, `!unban`, `!tempbans` | Ban members (Admin) | ban, permanently or for a time (s/m/h/d, up to 365d). Temporary bans lift themselves, even after a restart or if the PC was off, and the member is DMed (with `appeals.inviteUrl` if set). `!tempbans` lists running ones; `!unban` or an accepted appeal cancels the timer |
 | `!purge 20` | Manage messages (Admin, Moderator) | bulk delete |
@@ -121,9 +125,12 @@ Muted role given by hand) or a timed-out member leaves, the bot gives the Muted 
 of the timeout when they rejoin, and posts "🔁 Mute evasion blocked" in `#automod-log`. Punishments that ran
 out while they were away are not re-applied.
 
-Warnings add up: **3 active warnings** gives an automatic 1 hour timeout, **5** kicks the
-member. A warning stops counting after **30 days** (`warnings.expireDays`, `0` = never) but stays on
-record: `!warnings` shows it crossed out as expired. Change these in `config.json`.
+**Punishment ladder** (like Vortex's strikes): warnings add up, and each server decides what happens at
+each count with `!punishment <warnings> <timeout|mute|kick|ban|none> [duration]`, e.g.
+`!punishment 2 mute 1h`, `!punishment 4 ban 7d`, `!punishment 6 ban`. `!punishments` shows the ladder.
+The default is a 1 hour timeout at **3** and a kick at **5**. `!pardon @user [n] reason` removes someone's
+latest warnings. A warning stops counting after **30 days** (`warnings.expireDays`, `0` = never) but stays
+on record: `!warnings` shows it crossed out as expired.
 
 ## Setup
 
