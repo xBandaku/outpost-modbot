@@ -93,6 +93,25 @@ export function setupSupport(ctx) {
   const categories = () => (config.tickets?.categories?.length ? config.tickets.categories : [LEGACY]);
   const strip = (e) => (e ?? '').replace(/️/g, '');
   const categoryFor = (emoji) => [...categories(), LEGACY].find((c) => strip(c.emoji) === strip(emoji));
+  /**
+   * Private threads only show to their members, and a role ping doesn't add anyone. So add the staff
+   * ourselves: everyone with the category's ping role or a staff role (config.roles.staff). Returns how many.
+   */
+  async function addStaff(guild, thread, cat) {
+    const names = [cat.pingRole ?? config.modmail?.pingRole ?? 'Moderator', ...(config.roles?.staff ?? [])].filter(Boolean);
+    const roleIds = new Set(names.map((n) => ctx.findRole(guild, n)?.id).filter(Boolean));
+    if (!roleIds.size) return 0;
+    const fetched = await guild.members.fetch?.({ limit: 1000 }).catch(() => null);
+    const everyone = [...(fetched?.values?.() ?? guild.members.cache?.values?.() ?? [])];
+    let added = 0;
+    for (const m of everyone) {
+      if (m.user?.bot || !m.roles?.cache) continue;
+      if (![...m.roles.cache.keys()].some((id) => roleIds.has(id))) continue;
+      await thread.members.add(m.id).then(() => { added++; }).catch((err) => console.warn(`[tickets] couldn't add staff ${m.id}: ${err.message}`));
+    }
+    return added;
+  }
+
   const pingFor = (guild, cat) => {
     if (cat.pingRole === null) return undefined; // explicitly no ping
     const role = ctx.findRole(guild, cat.pingRole ?? config.modmail?.pingRole ?? 'Moderator');
@@ -157,6 +176,7 @@ export function setupSupport(ctx) {
         ).catch(() => {});
         return;
       }
+      await addStaff(guild, thread, cat);
       const intro = await client.channels.send(thread.id, {
         content: `<@${user.id}> ${pingFor(guild, cat) ?? ''}`.trim(),
         embeds: [ctx.card({
