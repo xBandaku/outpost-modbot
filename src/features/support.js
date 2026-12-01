@@ -223,8 +223,7 @@ export function setupSupport(ctx) {
 Send another message any time to start a new one.`).catch(() => {});
     }
     await client.channels.send(threadId, `✅ Closed by <@${moderator.id}>: ${reason}${sent ? '' : ' (⚠️ transcript could not be saved)'}`).catch(() => {});
-    await thread?.setLocked?.(true).catch(() => {});
-    await thread?.setArchived?.(true).catch(() => {});
+    await ctx.closeThreadChannel(thread);
     await ctx.log(guild, config.channels.modLog, ctx.card({
       kind: 'create', title: `${entry.kind === 'modmail' ? '📬 Modmail' : '🎫 Ticket'} closed`, author: moderator.user,
       summary: `<@${moderator.id}> closed the ${entry.kind} with <@${entry.userId}>.`,

@@ -103,6 +103,17 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
       }
     },
 
+    /**
+     * Closes a ticket/modmail/appeal thread. Outpost refuses any change to a thread once it's locked
+     * (unless you moderate threads, which a bot can't), so never lock first: lock + archive together,
+     * or just archive if that's refused. Returns 'locked+archived', 'archived' or null.
+     */
+    async closeThreadChannel(thread) {
+      if (!thread) return null;
+      try { await thread.edit({ archived: true, locked: true }); return 'locked+archived'; } catch { /* try archive alone */ }
+      try { await thread.setArchived(true); return 'archived'; } catch { return null; }
+    },
+
     /** Deletes one of the bot's own messages after `seconds` (0 or less keeps it). */
     autoDelete(msg, seconds) {
       if (!msg?.delete || !(seconds > 0)) return;

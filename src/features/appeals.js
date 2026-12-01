@@ -151,8 +151,7 @@ export function setupAppeals(ctx) {
     } catch (err) {
       console.warn(`[appeals] transcript: ${err.message}`);
     }
-    await thread?.setLocked?.(true).catch(() => {});
-    await thread?.setArchived?.(true).catch(() => {});
+    await ctx.closeThreadChannel(thread);
     await ctx.log(guild, config.channels.modLog, ctx.card({
       kind: accepted ? 'create' : 'danger', title: `⚖️ Appeal ${accepted ? 'accepted' : 'denied'}`, author: moderator.user,
       summary: `<@${moderator.id}> ${accepted ? 'accepted' : 'denied'} the ban appeal from <@${userId}>${accepted ? ' and unbanned them' : ''}.`,
