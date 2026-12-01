@@ -36,6 +36,19 @@ export class WarningStore {
     return this.active(guildId, userId).length;
   }
 
+  /** Removes the newest `n` active warnings. Returns how many were removed. */
+  pardon(guildId, userId, n = 1) {
+    const list = this.list(guildId, userId);
+    const removed = [];
+    for (let i = list.length - 1; i >= 0 && removed.length < n; i--) {
+      if (!this.isExpired(list[i])) removed.push(i);
+    }
+    if (!removed.length) return 0;
+    this.data[this.key(guildId, userId)] = list.filter((_, i) => !removed.includes(i));
+    this.save();
+    return removed.length;
+  }
+
   clear(guildId, userId) {
     const count = this.list(guildId, userId).length;
     delete this.data[this.key(guildId, userId)];

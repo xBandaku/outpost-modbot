@@ -8,6 +8,7 @@ import { JsonFile } from '../jsonfile.js';
 import { AiModerator, shouldCheck, meetsSeverity } from '../ai.js';
 import { quote } from '../logstyle.js';
 import { LinkScanner, keepListFresh } from '../links.js';
+import { ladderFrom, stepFor, parsePunishment, describeLadder, describeStep } from '../punish.js';
 
 const MAX_TIMEOUT_MS = 28 * 86400e3;
 const AI_ICONS = { harassment: '🗯️', hate: '🚫', threat: '⚠️', sexual: '🔞', self_harm: '💙', scam: '🎣', other: '❓' };
@@ -222,7 +223,8 @@ export function setupModeration(ctx) {
       const active = warnings.expireDays > 0 ? ' active' : '';
       const c = await recordCase(guild, { target, type: 'warn', moderator, reason, title: `Member warned (${count}${active} total)` });
       await message.reply(`⚠️ Warned **${target.user.username}** (${count}${active} warning${count === 1 ? '' : 's'}, case #${c.id}). Reason: ${reason}`);
-      await escalate(guild, target, count);
+      const auto = await escalate(guild, target, count);
+      if (auto) await message.reply(`🚩 They reached ${count} warnings, so they got an automatic **${auto}** (see \`${config.prefix}punishments\`).`);
     },
   });
 
@@ -446,21 +448,84 @@ export function setupModeration(ctx) {
   });
 
   /** Automatic penalties when warnings pile up. */
+  /** Applies this server's punishment ladder (!punishment) when someone reaches `count` active warnings. */
   async function escalate(guild, target, count) {
-    const { timeoutAt, timeoutMinutes, kickAt } = config.warnings;
+    const step = stepFor(ladderFrom(config.warnings), count);
+    if (!step) return null;
+    const reason = `Reached ${count} warnings`;
+    const length = step.ms ? formatDuration(step.ms) : null;
     try {
-      if (kickAt && count >= kickAt && target.kickable) {
+      if (step.action === 'timeout' && target.moderatable) {
+        await target.timeout(step.ms, reason);
+        await recordCase(guild, { target, type: 'timeout', reason, duration: length, title: 'Auto-timeout' });
+      } else if (step.action === 'mute') {
+        const role = ctx.findRole(guild, config.roles.muted);
+        if (!role) return null;
+        await target.roles.add(role.id);
+        const until = step.ms ? Date.now() + step.ms : null;
+        mutes.data[`${guild.id}:${target.id}`] = until;
+        mutes.save();
+        scheduleUnmute(guild, target.id, until);
+        await recordCase(guild, { target, type: 'mute', reason, duration: length ?? 'until unmuted', title: 'Auto-mute' });
+      } else if (step.action === 'kick' && target.kickable) {
         ctx.removals.mark(target.id);
-        await target.kick(`Reached ${count} warnings`);
-        await recordCase(guild, { target, type: 'kick', reason: `Reached ${count} warnings`, title: 'Auto-kick' });
-      } else if (timeoutAt && count === timeoutAt && target.moderatable) {
-        await target.timeout(timeoutMinutes * 60e3, `Reached ${count} warnings`);
-        await recordCase(guild, { target, type: 'timeout', reason: `Reached ${count} warnings`, duration: `${timeoutMinutes}m`, title: 'Auto-timeout' });
+        await target.kick(reason);
+        await recordCase(guild, { target, type: 'kick', reason, title: 'Auto-kick' });
+      } else if (step.action === 'ban' && target.bannable) {
+        ctx.removals.mark(target.id);
+        await ctx.notifyBan?.(target.user, guild, reason, length);
+        await target.ban({ reason });
+        if (step.ms) {
+          tempbans.data[`${guild.id}:${target.id}`] = Date.now() + step.ms;
+          tempbans.save();
+          scheduleUnban(guild, target.id, Date.now() + step.ms);
+        }
+        await recordCase(guild, { target, type: 'ban', reason, duration: length ?? 'permanent', title: 'Auto-ban' });
+      } else {
+        return null; // the bot can't act on them (role too high)
       }
+      return describeStep(step);
     } catch (err) {
       console.warn(`[escalate] ${err.message}`);
+      return null;
     }
   }
+
+  ctx.command({
+    name: 'punishment', category: 'Setup', perm: P.ManageGuild, usage: 'punishment 3 timeout 1h',
+    description: 'set what happens at N warnings (timeout/mute/kick/ban/none, optional duration)',
+    run: async ({ message, guild, args }) => {
+      if (!args.length) return message.reply(`Usage: \`${config.prefix}punishment <warnings> <timeout|mute|kick|ban|none> [duration]\`, e.g. \`${config.prefix}punishment 3 mute 2h\`.\n\n${describeLadder(ladderFrom(config.warnings)).join('\n')}`);
+      const parsed = parsePunishment(args);
+      if (parsed.error) return message.reply(parsed.error);
+      const ladder = { ...ladderFrom(config.warnings) };
+      if (parsed.step.action === 'none') delete ladder[parsed.count];
+      else ladder[parsed.count] = parsed.step;
+      if (!ctx.settings) return message.reply('Per-server settings are not available.');
+      ctx.settings.set(guild.id, 'warnings.punishments', ladder);
+      await message.reply(`✅ Updated. **Punishments in ${guild.name}:**\n${describeLadder(ladder).join('\n')}\n\nWarnings older than ${config.warnings.expireDays || '∞'} days don't count.`);
+    },
+  });
+
+  ctx.command({
+    name: 'punishments', category: 'Moderation', perm: P.ModerateMembers, usage: 'punishments', description: 'what happens automatically at each warning count',
+    run: async ({ message, guild }) => {
+      await message.reply(`**Punishments in ${guild.name}:**\n${describeLadder(ladderFrom(config.warnings)).join('\n')}\n\nChange with \`${config.prefix}punishment\`.`);
+    },
+  });
+
+  ctx.command({
+    name: 'pardon', category: MOD, perm: P.ModerateMembers, needsMember: true, usage: 'pardon @user [number] reason',
+    description: "remove someone's latest warning(s)",
+    run: async ({ message, guild, moderator, target, args }) => {
+      const n = Math.min(50, Math.max(1, Number.parseInt(args[1], 10) || 1));
+      const reason = args.slice(Number.parseInt(args[1], 10) ? 2 : 1).join(' ') || 'No reason given';
+      const removed = warnings.pardon(guild.id, target.id, n);
+      if (!removed) return message.reply(`${target.user.username} has no active warnings to pardon.`);
+      await recordCase(guild, { target, type: 'note', moderator, reason: `Pardoned ${removed} warning(s): ${reason}`, title: 'Warnings pardoned' });
+      await message.reply(`🕊️ Removed ${removed} warning(s) from **${target.user.username}**. They now have ${warnings.active(guild.id, target.id).length} active.`);
+    },
+  });
 
   // ---------- automod ----------
 
