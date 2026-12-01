@@ -18,6 +18,7 @@ import { setupSchedule } from './features/schedule.js';
 import { setupProtection } from './features/protection.js';
 import { setupLogActions } from './features/logactions.js';
 import { setupVerification } from './features/verification.js';
+import { setupAppeals } from './features/appeals.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
@@ -43,6 +44,7 @@ setupReactionRoles(ctx);
 setupFun(ctx);
 setupTools(ctx, { configPath: join(ROOT, 'config.json') });
 setupSupport(ctx);
+setupAppeals(ctx); // must come after support: it wraps the modmail DM handler
 setupLevels(ctx);
 setupSchedule(ctx);
 setupProtection(ctx); // honeypot + anti-nuke

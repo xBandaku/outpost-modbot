@@ -45,6 +45,12 @@
     "emoji": "✅",
     "minAccountAgeDays": 0
   },
+  "appeals": {
+    "enabled": true,
+    "channel": "modmail",
+    "cooldownDays": 30,
+    "inviteUrl": null
+  },
   "autoRole": true,
   "welcome": {
     "enabled": true,

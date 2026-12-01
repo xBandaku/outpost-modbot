@@ -208,6 +208,7 @@ export function setupModeration(ctx) {
       const err = await ctx.canAct(guild, moderator, target, 'bannable');
       if (err) return message.reply(err);
       ctx.removals.mark(target.id);
+      await ctx.notifyBan?.(target.user, guild, reason); // DM first: after the ban we may not reach them
       await target.ban({ reason, deleteMessageSeconds: 86400 });
       const c = await recordCase(guild, { target, type: 'ban', moderator, reason, title: 'Member banned' });
       await message.reply(`🔨 Banned **${target.user.username}** and removed their messages from the last day (case #${c.id}). Reason: ${reason}`);

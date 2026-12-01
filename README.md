@@ -34,7 +34,12 @@ A moderation and community bot for Outpost (Fluxer).
     **Member** on join. They react ✅ on the `!verifypanel` panel to get it. Optional
     `minAccountAgeDays` refuses very new accounts. To make it a real gate, hide your channels from
     `@everyone` and allow them for **Member**, leaving only `#verify` (and `#rules`) visible.
-15. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
+15. **Ban appeals**: `!ban` DMs the member the reason and how to appeal. When a banned person DMs the
+    bot, a ⚖️ thread opens in `#modmail` (Moderators pinged) instead of a normal modmail. Staff chat with
+    them in the thread, then `!accept [note]` unbans them or `!deny [reason]` refuses, which blocks new
+    appeals for `appeals.cooldownDays` (30). Either way they're told, and a transcript is saved.
+    Set `appeals.inviteUrl` to include a rejoin link when an appeal is accepted.
+16. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
 
 Chat logs (edits/deletes) go to `#message-log`; server changes go to `#logs`.
 
@@ -49,6 +54,7 @@ commands the person asking can use.
 | `!warn`, `!warnings`, `!clearwarns`, `!timeout`, `!untimeout`, `!history`, `!case` | Time out members (Admin, Moderator) | warnings, timeouts, case records |
 | `!mute @user [10m]`, `!unmute` | Manage roles (Admin) | Muted role, optional duration |
 | `!kick` | Kick members (Admin, Moderator) | kick |
+| `!accept [note]`, `!deny [reason]` | Ban members (Admin) | decide a ban appeal (inside its thread) |
 | `!ban`, `!unban` | Ban members (Admin) | ban |
 | `!purge 20` | Manage messages (Admin, Moderator) | bulk delete |
 | `!giveaway 1h 1 Prize`, `!gend id`, `!greroll id` | Manage messages | giveaways (react 🎉 to enter) |
