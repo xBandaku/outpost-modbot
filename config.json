@@ -142,5 +142,24 @@
   },
   "tickets": {
     "enabled": true
+  },
+  "leveling": {
+    "enabled": true,
+    "min": 15,
+    "max": 25,
+    "cooldownSeconds": 60,
+    "announceChannel": null,
+    "ignoreChannels": [
+      "logs",
+      "message-log",
+      "automod-log",
+      "modmail"
+    ],
+    "rewards": [
+      {
+        "level": 5,
+        "role": "Trusted"
+      }
+    ]
   }
 }
