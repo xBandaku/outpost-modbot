@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PermissionFlags as P } from '@fluxerjs/core';
 import { createContext } from '../src/context.js';
-import { setupRouter } from '../src/router.js';
+import { setupRouter, helpPages, PREV, NEXT } from '../src/router.js';
 
 function world({ staff = false, config: extra = {} } = {}) {
   const config = { prefix: '!', roles: { exempt: [] }, channels: {}, autoDelete: {}, ...extra };
@@ -67,4 +67,59 @@ test('permission check still applies to the /form', async () => {
   await w.send('/warn @a spam');
   assert.deepEqual(w.ran, []);
   assert.match(w.replies[0], /don't have permission/);
+});
+
+test('helpPages: one category per page in a fixed order; a long category is split into "(continued)" pages', () => {
+  const cmds = [
+    { name: 'kick', usage: 'kick @u', description: 'kick', category: 'Moderation' },
+    { name: 'rank', usage: 'rank', description: 'level', category: 'Fun' },
+    { name: 'report', usage: 'report', description: 'report', category: 'General' },
+    ...Array.from({ length: 40 }, (_, i) => ({ name: `s${i}`, usage: `setting${i} <value>`, description: 'x'.repeat(60), category: 'Setup' })),
+  ];
+  const pages = helpPages(cmds, '!', 1500);
+  assert.match(pages[0], /^\*\*General\*\*/);
+  assert.match(pages[1], /^\*\*Fun\*\*/);
+  assert.match(pages[2], /^\*\*Moderation\*\*/);
+  assert.match(pages[3], /^\*\*Setup\*\*/);
+  assert.match(pages[4], /^\*\*Setup \(continued\)\*\*/);
+  assert.ok(pages.every((p) => p.length <= 1500 + 40), 'every page fits');
+  assert.equal(pages.join('\n').match(/!setting\d+/g).length, 40, 'nothing lost between pages');
+});
+
+test('!help pages: arrows react, only the asker turns pages, wraps around, "!help 2" and "!help moderation" jump', async () => {
+  const edits = [];
+  const removed = [];
+  const reacted = [];
+  const msg = { edit: async (b) => edits.push(b.content), removeReaction: async (e, u) => removed.push([e, u]) };
+  const client = { on() {}, user: { id: 'bot' }, guilds: new Map(), channels: { send: async () => ({ id: 'x' }), fetchMessage: async () => msg } };
+  const ctx = createContext({ client, config: { prefix: '!', roles: { exempt: [] }, channels: {}, autoDelete: {} }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-h-')) });
+  ctx.onUserMessage = async () => false;
+  ctx.command({ name: 'rank', usage: 'rank', description: 'level', category: 'Fun', run: async () => {} });
+  ctx.command({ name: 'kick', usage: 'kick @u', description: 'kick', category: 'Moderation', run: async () => {} });
+  const router = setupRouter(ctx);
+  const member = { id: 'u', permissions: { has: () => true } };
+  const guild = { id: 'g', members: { resolve: async () => member } };
+  let replyText;
+  const reply = async (t) => { replyText = t; return { id: 'helpmsg', react: async (e) => reacted.push(e) }; };
+  const send = (content) => router.onMessage({ id: 'm', content, guildId: 'g', channelId: 'c', author: { id: 'u', bot: false }, guild, member, reply });
+
+  await send('!help');
+  assert.deepEqual(reacted, [PREV, NEXT]);
+  const total = Number(replyText.match(/Page \*\*1\/(\d+)\*\*/)[1]);
+  assert.ok(total >= 3, 'General, Fun, Moderation');
+  const page = (n) => new RegExp(`Page \\*\\*${n}/${total}\\*\\*`);
+
+  assert.equal(await ctx.turnHelpPage({ messageId: 'helpmsg', channelId: 'c', userId: 'someone-else', emoji: { name: NEXT } }), false, 'not yours');
+  assert.equal(edits.length, 0);
+  assert.equal(await ctx.turnHelpPage({ messageId: 'helpmsg', channelId: 'c', userId: 'u', emoji: { name: '▶' } }), true, 'arrow without FE0F works too');
+  assert.match(edits.at(-1), page(2));
+  await ctx.turnHelpPage({ messageId: 'helpmsg', channelId: 'c', userId: 'u', emoji: { name: PREV } });
+  await ctx.turnHelpPage({ messageId: 'helpmsg', channelId: 'c', userId: 'u', emoji: { name: PREV } });
+  assert.match(edits.at(-1), page(total), 'back from page 1 wraps to the last page');
+  assert.ok(removed.some(([, u]) => u === 'someone-else') && removed.some(([, u]) => u === 'u'), 'reactions are taken back off');
+
+  await send('!help 2');
+  assert.match(replyText, page(2));
+  await send('!help moderation');
+  assert.match(replyText, /^\*\*Moderation\*\*/);
 });

@@ -1,7 +1,39 @@
 // Command routing: reads "!name" / "/name", runs the command with its permission check, auto-delete
 // and member lookup, suggests close matches for typos, and builds !help from every registered command.
-import { PermissionFlags } from '@fluxerjs/core';
+import { PermissionFlags, Events } from '@fluxerjs/core';
 import { suggest, CLIENT_SLASH } from './commands.js';
+
+export const PREV = '◀️';
+export const NEXT = '▶️';
+const HELP_PAGE_MS = 5 * 60e3; // arrows stop working 5 minutes after the last turn
+const strip = (e) => String(e ?? '').replace(/️/g, ''); // "▶️" and "▶" are the same arrow
+
+/**
+ * Splits the command list into pages: one category per page, in a fixed order, and a long category
+ * over several pages (Outpost caps a message at 4,000 characters; pages stay well under that).
+ */
+export function helpPages(commands, prefix = '!', maxChars = 1500) {
+  const order = ['General', 'Fun', 'Moderation', 'Setup'];
+  const byCategory = new Map();
+  for (const c of commands) {
+    const cat = c.category ?? 'General';
+    if (!byCategory.has(cat)) byCategory.set(cat, []);
+    byCategory.get(cat).push(`\`${prefix}${c.usage}\` ${c.description ?? ''}`.trim());
+  }
+  const rank = (cat) => (order.includes(cat) ? order.indexOf(cat) : order.length);
+  const pages = [];
+  for (const [cat, lines] of [...byCategory.entries()].sort(([a], [b]) => rank(a) - rank(b))) {
+    let page = [];
+    let part = 1;
+    const flush = () => { if (page.length) pages.push(`**${cat}${part > 1 ? ` (continued)` : ''}**\n${page.join('\n')}`); page = []; part++; };
+    for (const line of lines) {
+      if (page.length && [...page, line].join('\n').length > maxChars) flush();
+      page.push(line);
+    }
+    flush();
+  }
+  return pages.length ? pages : ['No commands available to you here.'];
+}
 
 export function setupRouter(ctx) {
   const { client, config } = ctx;
@@ -21,37 +53,58 @@ export function setupRouter(ctx) {
   }
 
   ctx.command({
-    name: 'help', usage: 'help [command]', description: 'this list, or details for one command',
+    name: 'help', usage: 'help [command|page|category]', description: 'this list (react ◀️ ▶️ to turn pages), or details for one command',
     run: async ({ message, moderator, args }) => {
+      const usable = [...ctx.commands.values()].filter((c) => ctx.canUse(moderator, c)); // only what this person can use
+      const pages = helpPages(usable, config.prefix);
+      let start = 0;
       if (args[0]) {
         const wanted = args[0].replace(/^[!/]/, '').toLowerCase();
         const c = ctx.commands.get(wanted);
         if (c) return message.reply(helpFor(c));
-        const close = suggest(wanted, [...ctx.commands.keys()]);
-        return message.reply(`There's no \`${config.prefix}${wanted}\` command.${close.length ? ` Did you mean ${close.map((n) => `\`${config.prefix}${n}\``).join(', ')}?` : ''}`);
+        // "!help 3" opens page 3; "!help moderation" opens that category's first page.
+        const byCategory = pages.findIndex((p) => p.toLowerCase().startsWith(`**${wanted}`));
+        if (/^\d{1,2}$/.test(wanted)) start = Math.min(Math.max(1, Number(wanted)), pages.length) - 1;
+        else if (byCategory >= 0) start = byCategory;
+        else {
+          const close = suggest(wanted, [...ctx.commands.keys()]);
+          return message.reply(`There's no \`${config.prefix}${wanted}\` command.${close.length ? ` Did you mean ${close.map((n) => `\`${config.prefix}${n}\``).join(', ')}?` : ''}`);
+        }
       }
-      const byCategory = new Map();
-      for (const c of ctx.commands.values()) {
-        if (!ctx.canUse(moderator, c)) continue; // only show what this person can use
-        if (!byCategory.has(c.category)) byCategory.set(c.category, []);
-        byCategory.get(c.category).push(`\`${config.prefix}${c.usage}\` ${c.description}`);
+      const sent = await message.reply(pageText(pages, start));
+      if (pages.length > 1 && sent?.id) {
+        helpSessions.set(sent.id, { pages, index: start, userId: message.author.id, channelId: message.channelId, expires: Date.now() + HELP_PAGE_MS });
+        for (const e of [PREV, NEXT]) await sent.react?.(e).catch(() => {});
       }
-      const order = ['General', 'Fun', 'Moderation', 'Setup'];
-      const sections = [...byCategory.entries()]
-        .sort(([a], [b]) => order.indexOf(a) - order.indexOf(b))
-        .map(([cat, lines]) => `**${cat}**\n${lines.join('\n')}`);
-      // Outpost caps a message at 4,000 characters; send the list in chunks so new commands can't break it.
-      const chunks = [''];
-      for (const section of sections) {
-        if (chunks.at(-1).length + section.length + 2 > 1900) chunks.push('');
-        chunks[chunks.length - 1] += (chunks.at(-1) ? '\n\n' : '') + section;
-      }
-      chunks[chunks.length - 1] += `\n\n\`${config.prefix}help <command>\` shows details for one command.` +
-        (config.slashCommands !== false ? ` Commands also work with \`/\` (e.g. \`/rank\`), except the app's own /kick, /ban, /nick and /me.` : '');
-      await message.reply(chunks[0]);
-      for (const extra of chunks.slice(1)) await client.channels.send(message.channelId, extra);
     },
   });
+
+  // ---------- !help pages: ◀️ / ▶️ reactions turn them (only for whoever asked) ----------
+  const helpSessions = new Map(); // messageId -> { pages, index, userId, channelId, expires }
+  function pageText(pages, i) {
+    const tips = `\`${config.prefix}help <command>\` shows details for one command.` +
+      (config.slashCommands !== false ? ` Commands also work with \`/\` (e.g. \`/rank\`), except the app's own /kick, /ban, /nick and /me.` : '');
+    const footer = pages.length > 1 ? `\n\n📖 Page **${i + 1}/${pages.length}** · react ${PREV} ${NEXT} to turn pages` : '';
+    return `${pages[i]}\n\n${tips}${footer}`;
+  }
+  ctx.helpSessions = helpSessions;
+  ctx.turnHelpPage = async (r) => {
+    const s = helpSessions.get(r.messageId);
+    if (!s || r.userId === client.user?.id) return false;
+    if (Date.now() > s.expires) { helpSessions.delete(r.messageId); return false; }
+    const emoji = strip(r.emoji?.name);
+    const msg = await client.channels.fetchMessage(r.channelId ?? s.channelId, r.messageId).catch(() => null);
+    const dir = emoji === strip(NEXT) ? 1 : emoji === strip(PREV) ? -1 : 0;
+    // Take the reaction back off so the same arrow can be pressed again (needs Manage Messages; harmless without).
+    await msg?.removeReaction?.(r.emoji?.name, r.userId).catch(() => {});
+    if (!dir || r.userId !== s.userId) return false; // someone else's help: their reaction is just removed
+    s.index = (s.index + dir + s.pages.length) % s.pages.length; // wraps around at both ends
+    s.expires = Date.now() + HELP_PAGE_MS;
+    await msg?.edit?.({ content: pageText(s.pages, s.index) }).catch(() => {});
+    return true;
+  };
+  client.on?.(Events.MessageReactionAdd, (r) => { ctx.turnHelpPage(r).catch(() => {}); });
+  setInterval(() => { const now = Date.now(); for (const [id, s] of helpSessions) if (now > s.expires) helpSessions.delete(id); }, 60e3).unref?.();
 
   // ---------- message routing ----------
 
