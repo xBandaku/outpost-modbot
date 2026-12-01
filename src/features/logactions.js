@@ -59,7 +59,15 @@ export function setupLogActions(ctx) {
         await msg.delete();
       } else {
         const target = await guild.members.resolve(card.targetId).catch(() => null);
-        if (!target) { await undoReaction(); return say("That user isn't in the server any more."); }
+        if (!target) {
+          // Gone already (spam-and-leave). A ban still works by user ID and stops them coming back;
+          // there's nobody to time out or kick, and no roles left to compare ranks with.
+          if (emoji !== '🔨') { await undoReaction(); return say("That user isn't in the server any more. Use 🔨 to ban them so they can't come back."); }
+          if (card.targetId === guild.ownerId || card.targetId === moderator.id) { await undoReaction(); return say("⚠️ You can't ban that user."); }
+          await guild.ban(card.targetId, { reason });
+          ctx.cases?.add(guild.id, { userId: card.targetId, type: 'ban', moderatorId: moderator.id, reason: `${reason} (after they left)` });
+          return say(`✅ <@${p.userId}> banned <@${card.targetId}>, who had already left. They can't rejoin.`);
+        }
         const err = await ctx.canAct(guild, moderator, target, def.capability);
         if (err) { await undoReaction(); return say(`⚠️ ${err}`); }
         if (emoji === '⏱️') await target.timeout(60 * 60e3, reason);

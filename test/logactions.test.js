@@ -72,3 +72,16 @@ test('autoDelete removes the message after the delay and skips 0', async (t) => 
   assert.equal(deleted, 1);
   assert.ok(ctx.botDeleted.has('x'), 'not logged as a user delete');
 });
+
+test('log actions: 🔨 still bans someone who already left; ⏱️ and 👢 explain why they cannot', async () => {
+  const w = world();
+  const bannedById = [];
+  w.ctx.client.guilds.get('g').members.resolve = async (id) => (id === 'mod' ? { id: 'mod', user: { username: 'Mod' }, roles: { cache: new Map([['r', { position: 5 }]]) }, permissions: { has: () => true } } : null);
+  w.ctx.client.guilds.get('g').ban = async (id, o) => bannedById.push([id, o.reason]);
+  await w.ctx.attachActions({ id: 'log9', react: async () => {} }, { guildId: 'g', targetId: 'gone' });
+  await w.react({ emoji: { name: '👢' }, userId: 'mod', messageId: 'log9', channelId: 'logs' });
+  assert.match(w.sent.at(-1), /isn't in the server any more/);
+  await w.react({ emoji: { name: '🔨' }, userId: 'mod', messageId: 'log9', channelId: 'logs' });
+  assert.deepEqual(bannedById.map(([id]) => id), ['gone']);
+  assert.match(w.sent.at(-1), /had already left/);
+});
