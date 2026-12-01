@@ -173,7 +173,9 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
     description: 'post new items from an RSS/Atom feed in a channel',
     run: async ({ message, guild, args }) => {
       const sub = args[0]?.toLowerCase();
-      const channelArg = (a) => a?.match(/^<#(\d+)>$/)?.[1] ?? (/^\d{15,}$/.test(a ?? '') ? a : null);
+      // A channel mention, a raw ID, or "#name" typed as plain text (when the autocomplete wasn't used).
+      const channelArg = (a) => a?.match(/^<#(\d+)>$/)?.[1] ?? (/^\d{15,}$/.test(a ?? '') ? a : null)
+        ?? (/^#[\w-]+$/.test(a ?? '') ? ctx.findChannel(guild, a.slice(1))?.id ?? null : null);
       const added = ({ feed, latest }) => `📰 Feed #${feed.id} added: **${feed.name ?? feed.title ?? feed.url}** → <#${feed.channelId}>. ${latest ? 'Its latest post is there as a preview; new posts will follow' : 'New posts will show up there'} (checked every ${opts.pollMinutes} minutes).`;
       if (sub === 'add') {
         const url = args[1]?.replace(/^<|>$/g, '');

@@ -65,6 +65,7 @@ async function feedServer() {
 function world(dataDir = mkdtempSync(join(tmpdir(), 'modbot-rss-'))) {
   const sent = [];
   const channels = new Map([['111', { id: '111', name: 'news' }], ['222', { id: '222', name: 'general' }]]);
+  channels.find = (fn) => [...channels.values()].find(fn); // like Fluxer's Collection
   const guild = { id: 'g1', name: 'Test', channels };
   const other = { id: 'g2', name: 'Other', channels: new Map([['x', { id: 'x' }]]) };
   const client = { on() {}, user: { id: 'bot' }, guilds: new Map([['g1', guild], ['g2', other]]), channels: { send: async (id, body) => { sent.push({ id, body }); return { id: 'm' }; } } };
@@ -102,6 +103,13 @@ test('!rss add previews the latest post; polling uses ETag (304 when unchanged) 
   srv.state.items.push({ id: 4, title: 'Fourth' });
   assert.equal(await restarted.ctx.rss.pollAll(), 1, 'restart keeps what was posted');
   assert.equal(restarted.sent[0].body.embeds[0].toJSON().title, 'Fourth');
+});
+
+test('!rss add accepts a plain-text #channel name, not just a mention', async (t) => {
+  const srv = await feedServer();
+  t.after(() => srv.close());
+  const w = world();
+  assert.match(await w.run(['add', srv.url, '#news', 'Patch', 'feed']), /Feed #1 added: \*\*Patch feed\*\* → <#111>/);
 });
 
 test('!rss list/remove are per server, with a per-server limit; bad feeds are explained', async (t) => {
