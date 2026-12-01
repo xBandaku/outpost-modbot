@@ -3,6 +3,7 @@ import { Events } from '@fluxerjs/core';
 import { formatWelcome } from '../welcome.js';
 import { auditShowsRemoval } from '../removals.js';
 import { JoinTracker, accountAgeDays, formatAge } from '../raid.js';
+import { renderWelcomeCard, avatarDataUri } from '../welcomecard.js';
 
 export function setupMembers(ctx) {
   const { client, config } = ctx;
@@ -65,8 +66,34 @@ export function setupMembers(ctx) {
       userId: member.id, username: member.user.username, server: guild.name,
       count: guild.memberCount, rulesChannelId: ctx.findChannel(guild, config.welcome.rulesChannel)?.id,
     });
-    await client.channels.send(channel.id, text).catch((err) => console.warn(`[welcome] ${err.message}`));
+    // Attach a welcome image card when enabled; any problem with the image falls back to text only.
+    let files;
+    if (config.welcome.card) {
+      try {
+        const avatar = await avatarDataUri(member.user.displayAvatarURL?.({ extension: 'png', size: 256 }));
+        const png = renderWelcomeCard({ username: member.user.globalName || member.user.username, serverName: guild.name, memberCount: guild.memberCount, avatar });
+        files = [{ name: 'welcome.png', data: png }];
+      } catch (err) {
+        console.warn(`[welcome card] ${err.message}`);
+      }
+    }
+    try {
+      await client.channels.send(channel.id, files ? { content: text, files } : text);
+    } catch (err) {
+      console.warn(`[welcome] ${err.message}`);
+      if (files) await client.channels.send(channel.id, text).catch(() => {}); // retry without the image
+    }
   }
+
+  ctx.command({
+    name: 'welcomepreview', category: 'Setup', perm: ctx.PermissionFlags.ManageGuild, usage: 'welcomepreview',
+    description: 'post your own welcome card here to check how it looks',
+    run: async ({ message, guild, moderator }) => {
+      const avatar = await avatarDataUri(moderator.user.displayAvatarURL?.({ extension: 'png', size: 256 }));
+      const png = renderWelcomeCard({ username: moderator.user.globalName || moderator.user.username, serverName: guild.name, memberCount: guild.memberCount, avatar });
+      await client.channels.send(message.channelId, { content: '🖼️ Welcome card preview:', files: [{ name: 'welcome.png', data: png }] });
+    },
+  });
 
   client.on(Events.GuildMemberAdd, async (member) => {
     if (member.user.bot) return;

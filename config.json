@@ -23,7 +23,8 @@
     "enabled": true,
     "channel": "hangout",
     "rulesChannel": "rules",
-    "message": "👋 Welcome to **{server}**, {user}! You're member #{count}. Have a read of {rules}, then come say hi."
+    "message": "👋 Welcome to **{server}**, {user}! You're member #{count}. Have a read of {rules}, then come say hi.",
+    "card": true
   },
   "goodbye": {
     "enabled": true,
