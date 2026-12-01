@@ -21,6 +21,7 @@ test('backupDir: config path (with %OneDrive%), else OneDrive, else project/back
   assert.equal(backupDir('%OneDrive%\\Bot', { env: { OneDrive: 'C:\\Users\\x\\OneDrive' } }), 'C:\\Users\\x\\OneDrive\\Bot');
   assert.match(backupDir(null, { env: { OneDrive: 'C:\\OD' } }), /OD[\\/]Backups[\\/]outpost-modbot$/);
   assert.match(backupDir(null, { env: {}, projectRoot: 'C:\\proj' }), /proj[\\/]backups$/);
+  assert.equal(backupDir('/srv/backups', { env: { BACKUP_DIR: 'C:\\pc\\backups' } }), 'C:\\pc\\backups', 'BACKUP_DIR beats config');
 });
 
 test('runBackup copies data (not .tmp files) into a dated folder with restore notes', () => {

@@ -12,8 +12,12 @@ const stamp = (t) => {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}`;
 };
 
-/** Where backups go: config value (with %OneDrive% expanded), else OneDrive, else <project>/backups. */
+/**
+ * Where backups go: BACKUP_DIR from .env (per machine), else the config value (with %OneDrive% expanded),
+ * else OneDrive, else <project>/backups. BACKUP_DIR lets a PC and a VPS share one config.json.
+ */
 export function backupDir(configured, { env = process.env, projectRoot } = {}) {
+  if (env.BACKUP_DIR?.trim()) configured = env.BACKUP_DIR.trim();
   if (configured) {
     const expanded = configured.replace(/%(\w+)%/g, (_, k) => env[k] ?? '');
     // A Windows path (C:\\...) is already absolute; resolving it on Linux glued it onto the working folder.
