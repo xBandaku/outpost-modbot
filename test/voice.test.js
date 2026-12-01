@@ -9,8 +9,8 @@ import { setupVoice, fill } from '../src/features/voice.js';
 
 const G = '1577092611250847744';
 
-function world() {
-  const channels = new Map([['hub', { id: 'hub', name: '➕ Create a room', type: ChannelType.GuildVoice, parentId: 'cat' }]]);
+function world({ dataDir = mkdtempSync(join(tmpdir(), 'modbot-voice-')), channels: shared = null } = {}) {
+  const channels = shared ?? new Map([['hub', { id: 'hub', name: '➕ Create a room', type: ChannelType.GuildVoice, parentId: 'cat' }]]);
   channels.find = (fn) => [...channels.values()].find(fn);
   const created = [];
   const deleted = [];
@@ -27,13 +27,14 @@ function world() {
       return ch;
     },
   };
-  const client = { on() {}, user: { id: 'bot' }, guilds: new Map([[G, guild]]) };
-  const ctx = createContext({ client, config: { prefix: '!', roles: { exempt: [] }, channels: {} }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-voice-')) });
+  const handlers = new Map();
+  const client = { on: (e, fn) => handlers.set(e, fn), user: { id: 'bot' }, guilds: new Map([[G, guild]]) };
+  const ctx = createContext({ client, config: { prefix: '!', roles: { exempt: [] }, channels: {} }, dataDir });
   ctx.withGuild = (_g, fn) => fn();
   setupVoice(ctx, { graceMs: 0 });
   const replies = [];
   const run = (name, args, authorId = 'u1') => ctx.commands.get(name).run({ message: { author: { id: authorId }, reply: async (t) => replies.push(t) }, guild, args });
-  return { ctx, guild, created, deleted, moved, edits, replies, run };
+  return { ctx, guild, created, deleted, moved, edits, replies, run, handlers, dataDir, channels };
 }
 
 test('fill() fills placeholders and keeps names within 100 characters', () => {
@@ -70,4 +71,18 @@ test('stats channels: setup makes a locked category with counts; refresh renames
   assert.equal(w.created[1].name, '👥 Members: 43');
   await w.run('statchannels', ['remove']);
   assert.equal(w.deleted.length, 3);
+});
+
+test('after a restart: an empty room is deleted; a room Outpost says is occupied stays', async () => {
+  const first = world();
+  const room = await first.ctx.onVoice({ guild_id: G, user_id: 'u1', channel_id: 'hub' });
+  // Restart #1: Outpost's voice sync says u1 is still in the room.
+  const a = world({ dataDir: first.dataDir, channels: first.channels });
+  a.handlers.get('voiceStatesSync')({ guildId: G, voiceStates: [{ user_id: 'u1', channel_id: room.id }] });
+  assert.equal(await a.ctx.cleanupRooms(), 0);
+  assert.ok(first.channels.has(room.id), 'occupied room kept');
+  // Restart #2: nobody is in it any more.
+  const b = world({ dataDir: first.dataDir, channels: first.channels });
+  assert.equal(await b.ctx.cleanupRooms(), 1);
+  assert.ok(!first.channels.has(room.id), 'empty room deleted');
 });

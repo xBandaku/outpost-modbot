@@ -156,7 +156,7 @@ export function setupCommunity(ctx, { now: clock = () => Date.now() } = {}) {
   // ---------- counting ----------
   const countLocks = new Map(); // guildId -> tail promise, so two quick messages are checked in order
   async function onCount(message) {
-    if (!message.guildId || message.author?.bot) return false;
+    if (!message.guildId || message.author?.bot || ctx.isCommand?.(message.content)) return false; // "!counting" there runs, isn't deleted
     const c = counting();
     if (!c.enabled) return false;
     const guild = message.guild ?? (await message.resolveGuild?.().catch(() => null));
@@ -245,7 +245,7 @@ export function setupCommunity(ctx, { now: clock = () => Date.now() } = {}) {
   }
   ctx.repostSticky = repostSticky;
   ctx.onStickyMessage = (message, delayMs = 8000) => {
-    if (!message.guildId || message.author?.bot) return false;
+    if (!message.guildId || message.author?.bot || ctx.isCommand?.(message.content)) return false; // !sticky posts it itself
     const s = store.data.sticky[message.guildId]?.[message.channelId];
     if (!s) return false;
     clearTimeout(stickyTimers.get(message.channelId));

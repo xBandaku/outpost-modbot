@@ -146,3 +146,12 @@ test('report evidence: the reported person\'s recent messages in that channel, n
   assert.match(lines[1], /buy cheap stuff now$/);
   assert.deepEqual(await w.ctx.reportEvidence({ channels: { get: () => ({ messages: { fetch: async () => { throw new Error('no access'); } } }) } }, 'c', 'u9'), [], 'no access: no evidence, no crash');
 });
+
+test('commands typed in #counting run normally instead of being deleted as a wrong number', async () => {
+  const w = world();
+  w.ctx.isCommand = (t) => t.startsWith('!');
+  const deleted = [];
+  const r = await w.settings.run('g1', () => w.ctx.onCount({ guildId: 'g1', channelId: 'c-count', content: '!counting', author: { id: 'a' }, guild: w.guild, delete: async () => deleted.push(1) }));
+  assert.equal(r, false);
+  assert.deepEqual(deleted, []);
+});

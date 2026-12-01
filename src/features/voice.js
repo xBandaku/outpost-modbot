@@ -78,6 +78,31 @@ export function setupVoice(ctx, { now: clock = () => Date.now(), graceMs = EMPTY
   ctx.onVoice = onVoice;
   client.on?.(Events.VoiceStateUpdate, (d) => { onVoice(d).catch((e) => console.warn(`[tempvoice] ${e.message}`)); });
 
+  // After a restart the bot doesn't know who is in which room: Outpost sends everyone's voice state once
+  // per server on connect. Rebuild from that, then remove rooms that are gone or empty, which would
+  // otherwise stay forever (nobody leaves an empty room, so it's never cleaned up).
+  client.on?.(Events.VoiceStatesSync, ({ guildId, voiceStates } = {}) => {
+    for (const v of voiceStates ?? []) if (v.channel_id && v.user_id) where.set(`${guildId}:${v.user_id}`, v.channel_id);
+  });
+  async function cleanupRooms() {
+    let removed = 0;
+    for (const guild of ctx.guildList()) {
+      for (const id of Object.keys(store.data.rooms[guild.id] ?? {})) {
+        if (!guild.channels.get(id)) { delete roomsOf(guild.id)[id]; removed++; continue; }
+        if (await deleteIfEmpty(guild, id)) removed++;
+      }
+    }
+    if (removed) store.save();
+    return removed;
+  }
+  ctx.cleanupRooms = cleanupRooms;
+  let cleaned = false;
+  client.on?.(Events.Ready, () => {
+    if (cleaned) return;
+    cleaned = true;
+    setTimeout(() => cleanupRooms().catch(() => {}), 30e3).unref?.(); // after the voice state sync has arrived
+  });
+
   /** The room this person owns and is in, or null. */
   const myRoom = (guild, userId) => {
     const ch = where.get(`${guild.id}:${userId}`);
