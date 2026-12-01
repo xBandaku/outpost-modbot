@@ -72,6 +72,7 @@ commands the person asking can use.
 | Command | Who | What |
 |---|---|---|
 | `!help`, `!serverinfo`, `!userinfo [@user]` | everyone | info |
+| `!remind 2h text`, `!reminders`, `!unremind 3` | Time out members (Admin, Moderator) | personal reminders, posted back in the same channel with a link to where you set them (DM if the channel is gone). Up to 365 days and 10 each; survive restarts |
 | `!modsummary [days]` | Time out members (Admin, Moderator) | moderation recap for the last 7 (up to 60) days |
 | `!report reason` (as a reply), `!report @user reason` | everyone | private report to staff: the command is deleted at once, the reporter is thanked by DM, and a 🚩 card with a jump link and 🗑️⏱️👢🔨 reactions goes to `#automod-log`. One report per minute per person |
 | `!warn`, `!warnings`, `!clearwarns`, `!timeout`, `!untimeout`, `!history`, `!case` | Time out members (Admin, Moderator) | warnings, timeouts, case records |
