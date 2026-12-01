@@ -73,7 +73,8 @@
       "logs",
       "message-log",
       "automod-log",
-      "starboard"
+      "starboard",
+      "modmail"
     ]
   },
   "raid": {
@@ -133,5 +134,13 @@
   },
   "health": {
     "alertAfterSeconds": 60
+  },
+  "modmail": {
+    "enabled": true,
+    "channel": "modmail",
+    "pingRole": "Moderator"
+  },
+  "tickets": {
+    "enabled": true
   }
 }

@@ -12,6 +12,7 @@ import { setupReactionRoles } from './features/roles.js';
 import { setupFun } from './features/fun.js';
 import { setupHealth } from './features/health.js';
 import { setupTools } from './features/tools.js';
+import { setupSupport } from './features/support.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
@@ -36,6 +37,7 @@ setupLogging(ctx);
 setupReactionRoles(ctx);
 setupFun(ctx);
 setupTools(ctx, { configPath: join(ROOT, 'config.json') });
+setupSupport(ctx);
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
 // ---------- !help, built from every registered command ----------
@@ -84,7 +86,8 @@ async function handleCommand(message, guild, author) {
 }
 
 client.on(Events.MessageCreate, async (message) => {
-  if (message.author.bot || !message.guildId) return;
+  if (message.author.bot) return;
+  if (!message.guildId) return ctx.onDirectMessage?.(message); // DMs go to modmail
   try {
     const guild = message.guild ?? (await message.resolveGuild());
     if (!guild) return;

@@ -1,0 +1,77 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { PermissionFlags } from '@fluxerjs/core';
+import { createContext } from '../src/context.js';
+import { setupSupport } from '../src/features/support.js';
+
+// A tiny fake of the parts of Outpost the modmail flow touches.
+function fakeWorld() {
+  const sent = [];
+  const dms = [];
+  const handlers = new Map();
+  const member = { id: 'u1', username: 'newbie', bot: false, displayAvatarURL: () => null, send: async (t) => dms.push(t) };
+  const modmailChannel = {
+    id: 'mm', name: 'modmail',
+    threads: { create: async (opts) => ({ id: 'thread1', ...opts }) },
+  };
+  const guild = {
+    id: 'g', name: 'Test Server', ownerId: 'owner',
+    channels: { find: (fn) => [modmailChannel].find(fn), get: () => modmailChannel },
+    roles: { find: () => ({ id: 'modrole', name: 'Moderator' }) },
+    members: { resolve: async () => ({ id: 'u1' }), get: () => null },
+  };
+  const client = {
+    on: (e, fn) => handlers.set(e, [...(handlers.get(e) ?? []), fn]),
+    user: { id: 'bot', username: 'Outpost_Guard' },
+    guilds: new Map([['g', guild]]),
+    channels: { send: async (id, payload) => { sent.push({ id, payload }); return { id: `m${sent.length}` }; }, resolve: async () => ({ setLocked: async () => {}, setArchived: async () => {} }) },
+    users: { resolve: async () => member },
+  };
+  return { sent, dms, handlers, member, guild, client };
+}
+
+test('modmail: a DM opens a staff thread, staff replies are relayed, // notes stay internal, !close ends it', async () => {
+  const w = fakeWorld();
+  const config = { prefix: '!', roles: { exempt: [] }, channels: { modLog: 'logs' }, modmail: { enabled: true, channel: 'modmail', pingRole: 'Moderator' }, tickets: { enabled: true } };
+  const ctx = createContext({ client: w.client, config, dataDir: mkdtempSync(join(tmpdir(), 'modbot-')) });
+  setupSupport(ctx);
+
+  // 1) Member DMs the bot.
+  const replies = [];
+  await ctx.onDirectMessage({ author: w.member, content: 'someone is harassing me', attachments: new Map(), react: async () => {}, reply: async (t) => replies.push(t) });
+  assert.equal(w.sent[0].id, 'thread1', 'intro card posted in the new thread');
+  assert.equal(w.sent[0].payload.content, '<@&modrole>', 'staff pinged');
+  assert.match(w.sent[1].payload.embeds[0].toJSON().description, /someone is harassing me/);
+  assert.match(replies[0], /sent to the \*\*Test Server\*\* staff team/);
+
+  // 2) A second DM goes to the same thread, without a new intro.
+  await ctx.onDirectMessage({ author: w.member, content: 'they keep DMing me', attachments: new Map(), react: async () => {}, reply: async (t) => replies.push(t) });
+  assert.equal(w.sent.length, 3);
+  assert.equal(replies.length, 1, 'no second "sent to staff" notice');
+
+  // 3) Staff reply in the thread is relayed; a // note is not.
+  const onMessage = w.handlers.get('messageCreate')[0];
+  const staffMsg = (content) => ({ guildId: 'g', channelId: 'thread1', content, author: { bot: false }, react: async () => {}, reply: async () => {} });
+  await onMessage(staffMsg('Thanks, we are looking into it.'));
+  await onMessage(staffMsg('// check their history first'));
+  assert.deepEqual(w.dms, ['**Test Server staff:** Thanks, we are looking into it.']);
+
+  // 4) !close tells the member and frees them to open a new conversation.
+  const out = [];
+  await ctx.commands.get('close').run({ message: { channelId: 'thread1', reply: async (t) => out.push(t) }, guild: w.guild, moderator: { id: 'mod', user: { username: 'Mod' } }, args: ['sorted'] });
+  assert.match(w.dms.at(-1), /was closed\. \(sorted\)/);
+  assert.match(out[0], /Closed by <@mod>: sorted/);
+  await ctx.onDirectMessage({ author: w.member, content: 'one more thing', attachments: new Map(), react: async () => {}, reply: async (t) => replies.push(t) });
+  assert.equal(replies.length, 2, 'after closing, a new DM starts a fresh thread');
+});
+
+test('support: commands are registered with staff-only permissions', () => {
+  const w = fakeWorld();
+  const ctx = createContext({ client: w.client, config: { prefix: '!', roles: { exempt: [] }, channels: {} }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-')) });
+  setupSupport(ctx);
+  assert.equal(ctx.commands.get('close').perm, PermissionFlags.ModerateMembers);
+  assert.equal(ctx.commands.get('ticketpanel').perm, PermissionFlags.ManageGuild);
+});
