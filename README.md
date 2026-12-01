@@ -51,6 +51,7 @@ commands the person asking can use.
 | Command | Who | What |
 |---|---|---|
 | `!help`, `!serverinfo`, `!userinfo [@user]` | everyone | info |
+| `!report reason` (as a reply), `!report @user reason` | everyone | private report to staff: the command is deleted at once, the reporter is thanked by DM, and a 🚩 card with a jump link and 🗑️⏱️👢🔨 reactions goes to `#automod-log`. One report per minute per person |
 | `!warn`, `!warnings`, `!clearwarns`, `!timeout`, `!untimeout`, `!history`, `!case` | Time out members (Admin, Moderator) | warnings, timeouts, case records |
 | `!note @user text`, `!reason 12 new reason` | Time out members (Admin, Moderator) | staff-only note on a record (no punishment, not sent to them); fix a case's reason. Editing someone else's case needs Manage server; old reasons are kept and shown in `!case` |
 | `!mute @user [10m]`, `!unmute` | Manage roles (Admin) | Muted role, optional duration |
