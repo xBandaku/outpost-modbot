@@ -1,7 +1,7 @@
 // Nightly backup of data/ (cases, warnings, levels, tickets, stats...) to backup.dir, keeping the last 14.
 import { existsSync, readdirSync } from 'node:fs';
-import { dirname } from 'node:path';
-import { backupDir, runBackup } from '../backup.js';
+import { dirname, join } from 'node:path';
+import { backupDir, runBackup, verifyBackup } from '../backup.js';
 import { uploadOffsite, OFFSITE_DEFAULTS } from '../offsite.js';
 import { saveAll } from '../jsonfile.js';
 
@@ -63,6 +63,7 @@ export function setupBackup(ctx, { projectRoot = dirname(ctx.dataDir), upload = 
     if (lastBackupDay() === dayOf(now) || failedDay === dayOf(now)) return;
     try {
       const r = backupNow(now);
+      await checkRestore(r.path);
       await sendOffsite(r.path);
     } catch (err) {
       failedDay = dayOf(now); // one alert per day, not one every half hour
@@ -76,6 +77,24 @@ export function setupBackup(ctx, { projectRoot = dirname(ctx.dataDir), upload = 
       }
     }
   }
+  /** Restore test of a fresh backup; alerts the mod log if it couldn't be read back. */
+  let lastVerify = null;
+  async function checkRestore(folder) {
+    const v = await verifyBackup(folder);
+    lastVerify = { at: Date.now(), folder, ...v };
+    if (v.ok) { console.log(`[backup] restore test OK: ${v.files} files, ${v.counts.cases} cases, ${v.counts.servers} server(s)`); return v; }
+    console.warn(`[backup] restore test FAILED: ${v.problems.join('; ')}`);
+    for (const guild of ctx.guildList()) {
+      await ctx.withGuild(guild, () => ctx.log(guild, config.channels.modLog, ctx.card({
+        kind: 'danger', title: '💾 Backup restore test failed',
+        summary: 'Last night\'s backup was made, but reading it back as the bot would at startup failed. An older backup may be needed.',
+        details: v.problems.slice(0, 8).map((p) => `⚠️ ${p}`),
+      }))).catch(() => {});
+    }
+    return v;
+  }
+  ctx.lastRestoreTest = () => lastVerify;
+
   /** Newest local backup folder name ("2026-12-01_0300"), or null. */
   ctx.lastBackup = () => (existsSync(destDir) ? readdirSync(destDir).filter((n) => /^\d{4}-\d{2}-\d{2}_/.test(n)).sort().at(-1) ?? null : null);
   ctx.backupTick = tick;
@@ -85,8 +104,16 @@ export function setupBackup(ctx, { projectRoot = dirname(ctx.dataDir), upload = 
   setTimeout(() => tick().catch(() => {}), 2 * 60e3).unref(); // catch up if the PC was off at 3am
 
   ctx.command({
-    name: 'backup', category: 'Setup', perm: 'owner', usage: 'backup', description: 'back up the bot\'s data right now',
-    run: async ({ message }) => {
+    name: 'backup', category: 'Setup', perm: 'owner', usage: 'backup [verify]', description: 'back up the bot\'s data now, or test-restore the newest backup',
+    run: async ({ message, args }) => {
+      if (/^(verify|test|check)$/i.test(args[0] ?? '')) {
+        const name = ctx.lastBackup();
+        if (!name) return message.reply('There are no backups yet.');
+        const v = await checkRestore(join(destDir, name));
+        return message.reply(v.ok
+          ? `✅ Restore test passed for \`${name}\`: ${v.files} files read back, ${v.counts.cases} cases, ${v.counts.warnedMembers} warned member(s), ${v.counts.levelMembers} member(s) with XP, ${v.counts.servers} server folder(s). Nothing in data/ was touched.`
+          : `⚠️ Restore test failed for \`${name}\`:\n${v.problems.slice(0, 8).map((p) => `• ${p}`).join('\n')}`);
+      }
       try {
         const r = backupNow();
         await message.reply(`💾 Backed up ${r.files} files (${Math.round(r.bytes / 1024)} KB). Keeping the newest ${cfg.keep} backups.${offsite.enabled ? ' ☁️ Copying it off the VPS now…' : ''}`);

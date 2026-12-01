@@ -72,3 +72,18 @@ test('leaving a server archives and drops its data; rejoining restores it; old a
   assert.deepEqual(readdirSync(join(dir, 'servers', '_left')), []);
   openStores.delete(f);
 });
+
+test('backup restore test: a good backup reads back with counts; a corrupted file is reported', async () => {
+  const { verifyBackup } = await import('../src/backup.js');
+  const dir = tmp();
+  writeFileSync(join(dir, 'cases.json'), JSON.stringify({ next: 3, cases: [{ id: 1, guildId: A }, { id: 2, guildId: B }] }));
+  writeFileSync(join(dir, 'levels.json'), JSON.stringify({ [A]: { u1: { xp: 1 }, u2: { xp: 2 } } }));
+  const good = await verifyBackup(dir);
+  assert.equal(good.ok, true);
+  assert.deepEqual([good.counts.cases, good.counts.levelMembers], [2, 2]);
+  writeFileSync(join(dir, 'polls.json'), '{ broken');
+  const bad = await verifyBackup(dir);
+  assert.equal(bad.ok, false);
+  assert.match(bad.problems.join('\n'), /polls\.json/);
+  assert.deepEqual(readdirSync(dir).sort(), ['cases.json', 'levels.json', 'polls.json'], 'the backup itself is never changed');
+});
