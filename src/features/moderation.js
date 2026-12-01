@@ -197,7 +197,7 @@ export function setupModeration(ctx) {
           delete mutes.data[key]; // ran out while they were away
           mutes.save();
         } else if (role) {
-          await member.roles.add(role.id, 'Rejoined while muted');
+          await member.roles.add(role.id);
           scheduleUnmute(guild, member.id, until);
           restored.push(`🤐 **Muted** role ${until ? `until ${new Date(until).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : '(until unmuted)'}`);
         }
@@ -422,7 +422,8 @@ export function setupModeration(ctx) {
       const length = ms ? formatDuration(ms) : null;
       ctx.removals.mark(target.id);
       await ctx.notifyBan?.(target.user, guild, reason, length); // DM first: after the ban we may not reach them
-      await target.ban({ reason: length ? `${reason} (${length})` : reason, deleteMessageSeconds: 86400 });
+      // banDurationSeconds: Outpost lifts the ban itself even if the bot is offline; our timer still logs it.
+      await target.ban({ reason: length ? `${reason} (${length})` : reason, deleteMessageSeconds: 86400, ...(ms ? { banDurationSeconds: Math.round(ms / 1000) } : {}) });
       if (ms) {
         const until = Date.now() + ms;
         tempbans.data[`${guild.id}:${target.id}`] = until;
@@ -503,7 +504,7 @@ export function setupModeration(ctx) {
       } else if (step.action === 'ban' && target.bannable) {
         ctx.removals.mark(target.id);
         await ctx.notifyBan?.(target.user, guild, reason, length);
-        await target.ban({ reason });
+        await target.ban({ reason, ...(step.ms ? { banDurationSeconds: Math.round(step.ms / 1000) } : {}) });
         if (step.ms) {
           tempbans.data[`${guild.id}:${target.id}`] = Date.now() + step.ms;
           tempbans.save();

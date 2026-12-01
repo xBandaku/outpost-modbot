@@ -32,12 +32,20 @@ export function setupSelfCheck(ctx) {
     for (const [name, needed] of requiredChannels(config)) {
       const ch = ctx.findChannel(guild, name);
       if (!ch) { problems.push(`#${name}: channel not found`); continue; }
-      const p = channelPermissions({
-        guildId: guild.id, everyonePerms: guild.roles.get(guild.id)?.permissions,
-        memberRoles: [...me.roles.cache.values()], memberId: me.id,
-        overwrites: ch.permissionOverwrites?.cache ?? new Map(), adminBit: P.Administrator,
-      });
-      const missing = missingPerms(p, needed, P);
+      // Fluxer.js works this out itself (roles + channel overrides + owner/admin). Our own calculation
+      // is only a fallback if that ever throws.
+      let missing;
+      try {
+        const perms = me.permissionsIn(ch);
+        missing = needed.filter((n) => P[n] !== undefined && !perms.has(P[n]));
+      } catch {
+        const p = channelPermissions({
+          guildId: guild.id, everyonePerms: guild.roles.get(guild.id)?.permissions,
+          memberRoles: [...me.roles.cache.values()], memberId: me.id,
+          overwrites: ch.permissionOverwrites?.cache ?? new Map(), adminBit: P.Administrator,
+        });
+        missing = missingPerms(p, needed, P);
+      }
       if (missing.length) problems.push(`<#${ch.id}>: missing **${missing.join(', ')}**`);
     }
     return problems;
