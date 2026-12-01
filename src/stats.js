@@ -94,6 +94,7 @@ export function buildSummary({ cases, stats, prevStats, from, to, days }) {
     `Automod removals: **${s('automod')}**${trend(s('automod'), p('automod'))}${rules.length ? ` (${rules.join(', ')})` : ''}`,
     s('aiFlag') || p('aiFlag') ? `AI flags: **${s('aiFlag')}**${trend(s('aiFlag'), p('aiFlag'))}` : null,
     s('honeypot') ? `Honeypot catches: **${s('honeypot')}**` : null,
+    s('evasion') ? `Mute evasions blocked: **${s('evasion')}**` : null,
     s('antinuke') ? `⚠️ Anti-nuke triggered: **${s('antinuke')}**` : null,
     '',
     '**📬 Support**',

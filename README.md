@@ -87,6 +87,11 @@ commands the person asking can use.
 
 A moderator can't act on anyone whose highest role is the same as or above their own.
 
+**Mute evasion:** leaving and rejoining doesn't escape a punishment. If a muted member (by `!mute` or a
+Muted role given by hand) or a timed-out member leaves, the bot gives the Muted role back / re-applies the rest
+of the timeout when they rejoin, and posts "🔁 Mute evasion blocked" in `#automod-log`. Punishments that ran
+out while they were away are not re-applied.
+
 Warnings add up: **3 active warnings** gives an automatic 1 hour timeout, **5** kicks the
 member. A warning stops counting after **30 days** (`warnings.expireDays`, `0` = never) but stays on
 record: `!warnings` shows it crossed out as expired. Change these in `config.json`.

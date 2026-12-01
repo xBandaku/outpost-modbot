@@ -73,6 +73,69 @@ export function setupModeration(ctx) {
     return member;
   }
 
+  // ---------- mute evasion: leaving and rejoining doesn't clear a mute or timeout ----------
+
+  // "guildId:userId" -> timeout end (ms), saved when a timed-out member leaves.
+  const leftTimedOut = new JsonFile(join(ctx.dataDir, 'evasion.json'), {});
+  const untilMs = (v) => (v ? new Date(v).getTime() : 0);
+
+  client.on(Events.GuildMemberRemove, (member) => {
+    if (!member?.guild || member.user?.bot) return;
+    const key = `${member.guild.id}:${member.id}`;
+    const role = ctx.findRole(member.guild, config.roles.muted);
+    // A Muted role given by hand (not with !mute) has no record yet: keep it until someone unmutes them.
+    if (role && member.roles?.cache?.has?.(role.id) && !(key in mutes.data)) {
+      mutes.data[key] = null;
+      mutes.save();
+    }
+    const timeoutEnd = untilMs(member.communicationDisabledUntil);
+    if (timeoutEnd > Date.now()) {
+      leftTimedOut.data[key] = timeoutEnd;
+      leftTimedOut.save();
+    }
+  });
+
+  client.on(Events.GuildMemberAdd, async (member) => {
+    if (member.user?.bot) return;
+    const { guild } = member;
+    const key = `${guild.id}:${member.id}`;
+    const restored = [];
+    try {
+      if (key in mutes.data) {
+        const until = mutes.data[key];
+        const role = ctx.findRole(guild, config.roles.muted);
+        if (until && until <= Date.now()) {
+          delete mutes.data[key]; // ran out while they were away
+          mutes.save();
+        } else if (role) {
+          await member.roles.add(role.id, 'Rejoined while muted');
+          scheduleUnmute(guild, member.id, until);
+          restored.push(`🤐 **Muted** role ${until ? `until ${new Date(until).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' })}` : '(until unmuted)'}`);
+        }
+      }
+      const timeoutEnd = leftTimedOut.data[key];
+      if (timeoutEnd) {
+        delete leftTimedOut.data[key];
+        leftTimedOut.save();
+        const left = timeoutEnd - Date.now();
+        // Some servers keep the timeout across a rejoin by themselves; only re-apply if it's gone.
+        if (left > 5000 && untilMs(member.communicationDisabledUntil) < timeoutEnd - 5000) {
+          await member.timeout(left, 'Rejoined during a timeout');
+          restored.push(`🔇 **Timeout** for the remaining ${formatDuration(left)}`);
+        }
+      }
+    } catch (err) {
+      restored.push(`⚠️ Couldn't restore everything: ${err.message}`);
+    }
+    if (!restored.length) return;
+    ctx.stat?.('evasion');
+    await ctx.log(guild, config.channels.automodLog, ctx.card({
+      kind: 'danger', title: '🔁 Mute evasion blocked', author: member.user,
+      summary: `<@${member.id}> left and rejoined while punished. Restored:`,
+      details: restored, footer: `User ID ${member.id}`,
+    }));
+  });
+
   // ---------- commands ----------
 
   const MOD = 'Moderation';
