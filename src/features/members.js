@@ -7,7 +7,14 @@ import { renderWelcomeCard, avatarDataUri } from '../welcomecard.js';
 
 export function setupMembers(ctx) {
   const { client, config } = ctx;
-  const raid = config.raid?.enabled ? new JoinTracker(config.raid) : null;
+  // One join counter per server, created with that server's raid limits.
+  const raidTrackers = new Map();
+  const raidFor = (guildId) => {
+    if (!config.raid?.enabled) return null;
+    const key = `${guildId}:${config.raid.joins}/${config.raid.perSeconds}`;
+    if (!raidTrackers.has(key)) raidTrackers.set(key, new JoinTracker(config.raid));
+    return raidTrackers.get(key);
+  };
 
   // ---------- invite tracking: which invite did a new member use? ----------
   const inviteUses = new Map(); // guildId -> Map(code -> uses)
@@ -129,7 +136,7 @@ export function setupMembers(ctx) {
       }));
     }
 
-    const burst = raid?.record();
+    const burst = raidFor(guild.id)?.record();
     if (burst) {
       ctx.stat?.('raid');
       const modRole = ctx.findRole(guild, 'Moderator');

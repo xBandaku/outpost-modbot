@@ -9,8 +9,8 @@ const DAY = 864e5;
 
 export function setupGuard(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
-  const altCfg = { enabled: true, rememberDays: 180, ...(config.altDetection ?? {}) };
-  const raidCfg = { slowmodeSeconds: 30, slowmodeMinutes: 10, slowmodeChannels: ['hangout'], ...(config.raid ?? {}) };
+  const altCfg = ctx.live(() => ({ enabled: true, rememberDays: 180, ...(config.altDetection ?? {}) }));
+  const raidCfg = ctx.live(() => ({ slowmodeSeconds: 30, slowmodeMinutes: 10, slowmodeChannels: ['hangout'], ...(config.raid ?? {}) }));
   const store = new JsonFile(join(ctx.dataDir, 'guard.json'), { banned: [], raidMode: null });
 
   // ---------- alt detection ----------

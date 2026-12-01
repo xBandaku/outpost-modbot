@@ -17,7 +17,13 @@ export function setupModeration(ctx) {
   const warnings = new WarningStore(join(ctx.dataDir, 'warnings.json'), { expireDays: config.warnings.expireDays ?? 0 });
   const cases = new CaseStore(join(ctx.dataDir, 'cases.json'));
   const mutes = new JsonFile(join(ctx.dataDir, 'mutes.json'), {}); // "guildId:userId" -> unmute time (ms) or null
-  const tracker = new SpamTracker(config.automod.spam);
+  // One spam counter per server (and per spam-limit setting, so !set changes take effect).
+  const trackers = new Map();
+  const trackerFor = (guildId) => {
+    const key = `${guildId}:${JSON.stringify(config.automod.spam)}`;
+    if (!trackers.has(key)) trackers.set(key, new SpamTracker(config.automod.spam));
+    return trackers.get(key);
+  };
   ctx.cases = cases;
   ctx.warnings = warnings;
 
@@ -471,7 +477,9 @@ export function setupModeration(ctx) {
     const chName = guild.channels.get(message.channelId)?.name;
     if (chName && (config.automod.ignoreChannels ?? []).includes(chName)) return false;
     // Edits skip the spam counter: editing isn't sending a new message.
-    const hit = checkMessage(message, config.automod, edited ? null : tracker, linkScanner);
+    const tracker = trackerFor(guild.id);
+    const scanner = config.automod.linkScan?.enabled === false ? null : linkScanner; // per server
+    const hit = checkMessage(message, config.automod, edited ? null : tracker, scanner);
     if (!hit) return false;
     ctx.stat?.('automod');
     ctx.stat?.(`automod:${hit.rule}`);
@@ -570,5 +578,5 @@ export function setupModeration(ctx) {
     }
   });
 
-  setInterval(() => tracker.sweep(), 60e3).unref();
+  setInterval(() => { for (const t of trackers.values()) t.sweep(); }, 60e3).unref();
 }

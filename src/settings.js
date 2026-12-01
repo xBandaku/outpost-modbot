@@ -117,6 +117,16 @@ export const SETTABLE = {
   modmailon: { path: 'modmail.enabled', type: 'bool', about: 'modmail by DM' },
   leveling: { path: 'leveling.enabled', type: 'bool', about: 'XP and levels' },
   starboardon: { path: 'starboard.enabled', type: 'bool', about: 'starboard' },
+  linkscan: { path: 'automod.linkScan.enabled', type: 'bool', about: 'scam link scanning' },
+  raid: { path: 'raid.enabled', type: 'bool', about: 'raid alerts and raid mode' },
+  raidchannels: { path: 'raid.slowmodeChannels', type: 'channels', about: 'channels raid mode slows down' },
+  antinuke: { path: 'antinuke.enabled', type: 'bool', about: 'stop mass channel/role deletes and bans' },
+  altdetection: { path: 'altDetection.enabled', type: 'bool', about: 'flag joins named like banned users' },
+  honeypot: { path: 'honeypot.enabled', type: 'bool', about: 'trap channel for spam bots' },
+  honeypotchannel: { path: 'honeypot.channel', type: 'channel', about: 'the trap channel' },
+  honeypotaction: { path: 'honeypot.action', type: 'choice', choices: ['ban', 'kick', 'timeout'], about: 'what happens to anyone who posts there' },
+  appeals: { path: 'appeals.enabled', type: 'bool', about: 'ban appeals by DM' },
+  newaccountdays: { path: 'newAccountDays', type: 'number', about: 'flag accounts younger than this' },
 };
 
 /**
@@ -141,6 +151,19 @@ export function parseSetting(def, raw, guild) {
       const id = /^<#(\d+)>$/.exec(text)?.[1] ?? (/^\d{5,}$/.test(text) ? text : null);
       const ch = id ? guild.channels.get(id) : guild.channels.find((c) => c.name?.toLowerCase() === text.replace(/^#/, '').toLowerCase());
       return ch ? { value: ch.name } : { error: `No channel ${text}.` };
+    }
+    case 'choice': {
+      const pick = def.choices.find((c) => c === text.toLowerCase());
+      return pick ? { value: pick } : { error: `Use one of: ${def.choices.join(', ')}.` };
+    }
+    case 'channels': {
+      const names = [];
+      for (const part of text.split(/[\s,]+/).filter(Boolean)) {
+        const r = parseSetting({ type: 'channel' }, part, guild);
+        if (r.error) return r;
+        names.push(r.value);
+      }
+      return { value: names };
     }
     case 'role':
     case 'roles': {

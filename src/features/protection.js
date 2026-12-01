@@ -10,7 +10,7 @@ export function setupProtection(ctx) {
 
   // ---------- honeypot: anyone who posts in #honeypot is treated as a spam bot ----------
 
-  const hp = config.honeypot ?? {};
+  const hp = ctx.live(() => config.honeypot ?? {}); // per server
 
   ctx.command({
     name: 'honeypot', category: 'Setup', perm: P.ManageGuild, usage: 'honeypot',
@@ -67,8 +67,12 @@ export function setupProtection(ctx) {
 
   // ---------- anti-nuke: one account deleting or banning too much, too fast ----------
 
-  const an = config.antinuke ?? {};
-  const tracker = new NukeTracker(an.limits);
+  const an = ctx.live(() => config.antinuke ?? {}); // per server
+  const nukeTrackers = new Map(); // one per server, so actions in different servers never add up
+  const trackerFor = (guildId) => {
+    if (!nukeTrackers.has(guildId)) nukeTrackers.set(guildId, new NukeTracker(an.limits));
+    return nukeTrackers.get(guildId);
+  };
   const dangerousBits = DANGEROUS_PERMS.map((n) => P[n]).filter((b) => typeof b === 'bigint');
   const roleBits = (role) => {
     try { return role.permissions?.bitfield ?? BigInt(role._permissions ?? 0); } catch { return 0n; }
@@ -101,7 +105,7 @@ export function setupProtection(ctx) {
     if (!guild || entry.userId === guild.ownerId) return; // the owner can't be stopped anyway
     if ((an.trustedUserIds ?? []).includes(entry.userId)) return;
 
-    const hit = tracker.record(entry.userId, kind);
+    const hit = trackerFor(entry.guildId).record(entry.userId, kind);
     if (!hit) return;
     ctx.stat?.('antinuke');
     try {

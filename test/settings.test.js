@@ -89,3 +89,11 @@ test('modmail: someone in two servers is asked which one, and their first messag
   const relayed = sent.filter((x) => x.id === 'thread-B' && x.p.embeds?.[0]?.data?.title === '💬 Member');
   assert.match(relayed[0].p.embeds[0].data.description, /I need help/, 'the held first message went through');
 });
+
+test('parseSetting: choices and channel lists', () => {
+  const guild = { channels: { get: () => null, find: (fn) => [{ name: 'hangout' }, { name: 'memes' }].find(fn) }, roles: { get: () => null, find: () => null } };
+  assert.deepEqual(parseSetting(SETTABLE.honeypotaction, 'Kick', guild), { value: 'kick' });
+  assert.match(parseSetting(SETTABLE.honeypotaction, 'explode', guild).error, /ban, kick, timeout/);
+  assert.deepEqual(parseSetting(SETTABLE.raidchannels, '#hangout, #memes', guild), { value: ['hangout', 'memes'] });
+  assert.match(parseSetting(SETTABLE.raidchannels, '#hangout #nope', guild).error, /No channel/);
+});
