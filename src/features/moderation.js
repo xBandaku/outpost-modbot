@@ -9,6 +9,7 @@ import { AiModerator, shouldCheck, meetsSeverity } from '../ai.js';
 import { quote } from '../logstyle.js';
 import { LinkScanner, keepListFresh } from '../links.js';
 import { ladderFrom, stepFor, parsePunishment, describeLadder, describeStep } from '../punish.js';
+import { dehoistedName } from '../dehoist.js';
 
 const MAX_TIMEOUT_MS = 28 * 86400e3;
 const AI_ICONS = { harassment: '🗯️', hate: '🚫', threat: '⚠️', sexual: '🔞', self_harm: '💙', scam: '🎣', other: '❓' };
@@ -32,7 +33,7 @@ export function setupModeration(ctx) {
   const CASE_STYLE = {
     warn: ['update', 'warned'], timeout: ['mod', 'timed out'], untimeout: ['create', 'had their timeout ended'],
     mute: ['mod', 'muted'], unmute: ['create', 'unmuted'], kick: ['delete', 'kicked'],
-    ban: ['danger', 'banned'], unban: ['create', 'unbanned'], note: ['info', 'given a staff note'],
+    ban: ['danger', 'banned'], unban: ['create', 'unbanned'], note: ['info', 'given a staff note'], softban: ['delete', 'softbanned'],
   };
 
   /** Records a case and posts it to #logs as a tidy card. */
@@ -159,7 +160,21 @@ export function setupModeration(ctx) {
   }
   ctx.notePunishment = notePunishment;
 
-  client.on(Events.GuildMemberUpdate, (_old, member) => notePunishment(member ?? _old));
+  client.on(Events.GuildMemberUpdate, (_old, member) => {
+    notePunishment(member ?? _old);
+    dehoist(member ?? _old);
+  });
+
+  /** Renames members whose name starts with symbols to sit at the top of the list (automod.dehoist). */
+  async function dehoist(member) {
+    if (!config.automod?.dehoist || !member?.guild || member.partial || member.user?.bot || ctx.isExempt(member)) return;
+    const shown = member.nick || member.user?.globalName || member.user?.username;
+    const fixed = dehoistedName(shown);
+    if (!fixed) return;
+    await member.edit({ nick: fixed }).catch((e) => console.warn(`[dehoist] ${e.message} (the bot needs Manage nicknames)`));
+  }
+  ctx.dehoist = dehoist;
+  client.on(Events.GuildMemberAdd, (member) => dehoist(member));
   client.on(Events.GuildMemberRemove, (member) => notePunishment(member, { roleChanged: false }));
   client.on(Events.Ready, async () => {
     // Catch up on anyone muted or timed out while the bot was offline.
@@ -379,6 +394,20 @@ export function setupModeration(ctx) {
       await target.kick(reason);
       const c = await recordCase(guild, { target, type: 'kick', moderator, reason, title: 'Member kicked' });
       await message.reply(`👢 Kicked **${target.user.username}** (case #${c.id}). Reason: ${reason}`);
+    },
+  });
+
+  ctx.command({
+    name: 'softban', category: MOD, perm: P.BanMembers, needsMember: true, usage: 'softban @user reason',
+    description: 'kick and delete their messages from the last day (they can rejoin)',
+    run: async ({ message, guild, moderator, target, reason }) => {
+      const err = await ctx.canAct(guild, moderator, target, 'bannable');
+      if (err) return message.reply(err);
+      ctx.removals.mark(target.id);
+      await target.ban({ reason: `Softban: ${reason}`, deleteMessageSeconds: 86400 });
+      await guild.unban(target.id, 'Softban: unbanned straight away');
+      const c = await recordCase(guild, { target, type: 'softban', moderator, reason, title: 'Member softbanned' });
+      await message.reply(`🧹 Softbanned **${target.user.username}**: removed and their last day of messages deleted. They can rejoin (case #${c.id}).`);
     },
   });
 

@@ -109,6 +109,9 @@
       "blockedDomains": [],
       "allowedDomains": ["discords.com", "discordbotlist.com", "top.gg", "disboard.org"]
     },
+    "antiEveryone": true,
+    "maxLines": 30,
+    "dehoist": false,
     "deleteOnViolation": true,
     "ignoreChannels": []
   },

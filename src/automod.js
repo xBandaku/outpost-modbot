@@ -121,6 +121,16 @@ export function checkMessage(message, settings, tracker, linkScanner = null) {
     return { rule: 'Mass mention', detail: `${mentions} mentions (limit ${settings.maxMentions})`, timeout: true };
   }
 
+  // Members can't actually ping everyone, so trying to is almost always a spam bot or a troll.
+  if (settings.antiEveryone !== false && /@(everyone|here)\b/i.test(content)) {
+    return { rule: 'Mass ping attempt', detail: 'tried to ping @everyone / @here', timeout: false };
+  }
+
+  const lines = content.split('\n').length;
+  if (settings.maxLines > 0 && lines > settings.maxLines) {
+    return { rule: 'Too many lines', detail: `${lines} lines (limit ${settings.maxLines})`, timeout: false };
+  }
+
   const scam = linkScanner?.scan(content);
   if (scam) return { rule: 'Scam link', detail: `${scam.host}: ${scam.why}`, timeout: settings.linkScan?.timeout !== false };
 

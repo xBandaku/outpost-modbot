@@ -3,7 +3,7 @@ import { JsonFile } from './jsonfile.js';
 
 export const CASE_ICONS = {
   warn: '⚠️', timeout: '🔇', untimeout: '🔊', mute: '🤐', unmute: '🗣️',
-  kick: '👢', ban: '🔨', unban: '✅', automod: '🤖', note: '📌',
+  kick: '👢', ban: '🔨', unban: '✅', automod: '🤖', note: '📌', softban: '🧹',
 };
 
 export class CaseStore {

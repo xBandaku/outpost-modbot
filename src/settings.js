@@ -127,6 +127,9 @@ export const SETTABLE = {
   honeypotaction: { path: 'honeypot.action', type: 'choice', choices: ['ban', 'kick', 'timeout'], about: 'what happens to anyone who posts there' },
   appeals: { path: 'appeals.enabled', type: 'bool', about: 'ban appeals by DM' },
   newaccountdays: { path: 'newAccountDays', type: 'number', about: 'flag accounts younger than this' },
+  antieveryone: { path: 'automod.antiEveryone', type: 'bool', about: 'delete @everyone / @here attempts' },
+  maxlines: { path: 'automod.maxLines', type: 'number', about: 'most lines per message (0 = no limit)' },
+  dehoist: { path: 'automod.dehoist', type: 'bool', about: 'rename names starting with ! etc. (needs Manage nicknames)' },
 };
 
 /**
