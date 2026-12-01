@@ -7,7 +7,7 @@ import { uploadOffsite, OFFSITE_DEFAULTS } from '../offsite.js';
 const dayOf = (t) => new Date(t).toDateString();
 
 export function setupBackup(ctx, { projectRoot = dirname(ctx.dataDir), upload = uploadOffsite } = {}) {
-  const { config, PermissionFlags: P } = ctx;
+  const { config } = ctx;
   const cfg = { enabled: true, dir: null, hour: 3, keep: 14, ...(config.backup ?? {}) };
   const destDir = backupDir(cfg.dir, { projectRoot });
   let failedDay = null;

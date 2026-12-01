@@ -61,7 +61,7 @@ function world({ trusted = [] } = {}) {
   const ctx = createContext({ client, config: { prefix: '!', roles: { exempt: [] }, channels: {}, serverStatus: { trustedGuilds: trusted } }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-ss-')) });
   ctx.withGuild = (g2, fn) => fn();
   let online = true;
-  const query = async (s) => (online ? { online: true, players: 5, maxPlayers: 70, map: 'TheIsland', version: '1.0', ping: 30 } : { online: false, error: 'timeout' });
+  const query = async () => (online ? { online: true, players: 5, maxPlayers: 70, map: 'TheIsland', version: '1.0', ping: 30 } : { online: false, error: 'timeout' });
   setupServerStatus(ctx, { query, resolve: async (h) => [{ address: h === 'ark.example' ? '203.0.113.5' : '10.0.0.2' }] });
   const run = async (args, staff = true) => { const out = []; await ctx.commands.get('status').run({ guild, args, moderator: { permissions: { has: () => staff } }, message: { author: { id: 'a' }, reply: async (t) => out.push(t) } }); return out[0]; };
   return { ctx, calls, run, guild, setOnline: (v) => { online = v; } };

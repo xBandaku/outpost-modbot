@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { Events } from '@fluxerjs/core';
 import { JsonFile } from '../jsonfile.js';
 import { GiveawayStore, pickWinners } from '../giveaway.js';
-import { parseDuration, formatDuration, formatRemaining } from '../automod.js';
+import { parseDuration, formatRemaining } from '../automod.js';
 import { accountAgeDays, formatAge } from '../raid.js';
 
 export function setupFun(ctx) {

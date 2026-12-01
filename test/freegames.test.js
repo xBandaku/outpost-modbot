@@ -85,7 +85,7 @@ test('card shows store, original price, end date and claim link', () => {
   assert.ok(e.image?.url);
 });
 
-function world({ dataDir = mkdtempSync(join(tmpdir(), 'modbot-fg-')), channels = ['free-games'], perms = true, feeds } = {}) {
+function world({ dataDir = mkdtempSync(join(tmpdir(), 'modbot-fg-')), channels = ['free-games'], feeds } = {}) {
   const sent = [];
   const handlers = new Map();
   const mkGuild = (id) => ({

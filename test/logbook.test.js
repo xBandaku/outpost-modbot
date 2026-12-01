@@ -9,7 +9,7 @@ import { setupLogbook } from '../src/features/logbook.js';
 test('log cards are still posted and also kept for the dashboard, newest first, per server', async () => {
   const sent = [];
   const guild = { id: 'g', name: 'G', channels: { find: (fn) => [{ id: 'c', name: 'logs' }].find(fn) } };
-  const client = { on() {}, guilds: new Map([['g', guild]]), channels: { send: async (id, b) => { sent.push(id); return { id: 'm' }; } } };
+  const client = { on() {}, guilds: new Map([['g', guild]]), channels: { send: async (id) => { sent.push(id); return { id: 'm' }; } } };
   const ctx = createContext({ client, config: { prefix: '!', roles: { exempt: [] }, channels: { modLog: 'logs' } }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-lb-')) });
   setupLogbook(ctx);
   await ctx.log(guild, 'logs', ctx.card({ kind: 'danger', title: '🔨 Banned', summary: 'Sam was banned', fields: [['Reason', 'spam']] }));

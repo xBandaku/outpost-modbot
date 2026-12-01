@@ -130,7 +130,7 @@ test('bug: a failed !purge left the "purging" flag set, hiding that channel\'s b
   const channel = { id: 'c9', bulkDelete: async () => { throw new Error('Missing permissions'); } };
   const realSetTimeout = globalThis.setTimeout;
   const timers = [];
-  globalThis.setTimeout = (fn, ms) => { timers.push(fn); return { unref() {} }; };
+  globalThis.setTimeout = (fn) => { timers.push(fn); return { unref() {} }; };
   try {
     await assert.rejects(ctx.commands.get('purge').run({ message: { id: 'p', channel, delete: async () => {}, reply: async () => {} }, guild: g, moderator: { id: 'mod', user: {} }, args: ['5'] }), /Missing permissions/);
   } finally { globalThis.setTimeout = realSetTimeout; }
@@ -145,7 +145,7 @@ test('bug: a verify reaction without a server ID was applied to "the first serve
   const a = mkGuild('A', [chA]);
   const b = mkGuild('B', [chB]);
   const resolved = [];
-  for (const g of [a, b]) g.members.resolve = async (id) => { resolved.push(g.id); return null; };
+  for (const g of [a, b]) g.members.resolve = async () => { resolved.push(g.id); return null; };
   const client = mkClient([a, b], { channels: { fetchMessage: async () => ({ id: 'panel', react: async () => {}, removeReaction: async () => {} }), send: async () => ({ id: 'panel', react: async () => {} }) } });
   const ctx = createContext({ client, config: baseConfig({ verification: { enabled: true } }), dataDir: tmp() });
   setupVerification(ctx);

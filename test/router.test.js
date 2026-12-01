@@ -21,7 +21,7 @@ function world({ staff = false, config: extra = {} } = {}) {
   ctx.command({ name: 'warn', usage: 'warn @user reason', description: 'warn someone', perm: P.ModerateMembers, run: async () => ran.push(['warn']) });
   ctx.command({ name: 'freegames', usage: 'freegames', description: 'free games', run: async () => ran.push(['freegames']) });
   const router = setupRouter(ctx);
-  const member = { id: 'u', permissions: { has: (p) => staff } };
+  const member = { id: 'u', permissions: { has: () => staff } };
   const guild = { id: 'g', members: { resolve: async () => member } };
   const replies = [];
   const send = (content) => router.onMessage({ id: 'm', content, guildId: 'g', channelId: 'c', author: { id: 'u', bot: false }, guild, member, reply: async (t) => { replies.push(t); return { id: 'r', delete: async () => {} }; } });

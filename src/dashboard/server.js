@@ -3,7 +3,7 @@
 // needs Manage Server (or Administrator/owner), checked through the bot's own view of the member.
 import { readFileSync } from 'node:fs';
 import { PermissionFlags } from '@fluxerjs/core';
-import { html, raw } from './html.js';
+import { html } from './html.js';
 import { layout, landing, settingRow, md, when, initials } from './views.js';
 import { Limiter, Sessions, cookie, parseCookies, pkcePair, randomId, readForm, safeEqual, sign, unsign } from './security.js';
 import { SETTABLE, parseSetting, getPath } from '../settings.js';
@@ -74,7 +74,7 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
     const key = `${session.id}:${guild.id}`;
     const hit = permCache.get(key);
     if (hit && now() - hit.at < 60e3) return hit.ok;
-    let ok = false;
+    let ok;
     if (ctx.isBotOwner?.(session.user.id)) ok = true; // bot owners outrank every server permission
     else if (guild.ownerId && guild.ownerId === session.user.id) ok = true;
     else {
@@ -112,7 +112,7 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
 
   // ---------------- pages ----------------
   const tabs = {
-    async '' ({ guild, session }) {
+    async '' ({ guild }) {
       const cases = (ctx.cases?.file?.data?.cases ?? []).filter((c) => c.guildId === guild.id);
       const week = now() - 7 * 864e5;
       const feeds = ctx.rss?.feedsOf(guild.id) ?? [];

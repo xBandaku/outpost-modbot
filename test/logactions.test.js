@@ -22,7 +22,7 @@ function world({ modPerms = [PermissionFlags.BanMembers, PermissionFlags.ManageM
     guilds: new Map([['g', guild]]),
     channels: {
       send: async (id, p) => { sent.push(p); return null; },
-      fetchMessage: async (ch, id) => ({ id, delete: async () => done.push(`delete ${id}`), removeReaction: async (e, u) => removed.push(e) }),
+      fetchMessage: async (ch, id) => ({ id, delete: async () => done.push(`delete ${id}`), removeReaction: async (e) => removed.push(e) }),
     },
   };
   const ctx = createContext({ client, config: { roles: { exempt: [] }, channels: {}, autoDelete: { actionNoticeSeconds: 0 } }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-')) });

@@ -1,6 +1,5 @@
 // !apistats: how the API request queue is doing (requests, 429s, retries, waits) and cache hits.
 export function setupDiagnostics(ctx) {
-  const { PermissionFlags: P } = ctx;
   ctx.command({
     name: 'apistats', category: 'Setup', perm: 'owner', usage: 'apistats', description: 'API rate-limit queue and cache numbers',
     run: async ({ message }) => {

@@ -1,13 +1,15 @@
 {
   "name": "outpost-modbot",
   "version": "1.2.1",
-  "description": "Outpost Head Bot \u2014 moderation bot for Outpost (Fluxer)",
+  "description": "Outpost Head Bot — moderation bot for Outpost (Fluxer)",
   "main": "src/index.js",
   "type": "module",
   "private": true,
   "scripts": {
     "start": "node --env-file=.env src/index.js",
-    "test": "node --test test/*.test.js"
+    "test": "node --test test/*.test.js",
+    "lint": "eslint .",
+    "check": "eslint . && node --test test/*.test.js"
   },
   "engines": {
     "node": ">=22"
@@ -17,5 +19,10 @@
     "@fluxerjs/core": "^3.4.0",
     "@resvg/resvg-js": "^2.6.2",
     "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0"
   }
 }
