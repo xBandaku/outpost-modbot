@@ -41,9 +41,14 @@ export function setupVerification(ctx) {
     });
   ctx.fillWelcome = fillWelcome;
 
+  // The bot's copy of a member's roles can lag behind, so a second ✅ may look like a new verification.
+  // Remember who was welcomed recently so they never get the same DM twice.
+  const welcomed = new Map(); // userId -> time
   async function sendWelcomeDM(guild, member) {
     const dm = v.welcomeDM ?? {};
     if (dm.enabled === false || !dm.message) return;
+    if (Date.now() - (welcomed.get(member.id) ?? 0) < 864e5) return;
+    welcomed.set(member.id, Date.now());
     // DMs can be closed; that must never undo or block verification.
     await member.user?.send?.(fillWelcome(dm.message, guild, member).slice(0, 2000)).catch(() => {});
   }

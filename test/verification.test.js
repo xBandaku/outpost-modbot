@@ -85,3 +85,12 @@ test('verification: with the welcome DM turned off, verifying still works and no
   assert.deepEqual(off.added, ['memberRole']);
   assert.equal(off.dms.length, 0);
 });
+
+test('verification: reacting ✅ twice only sends the welcome DM once', async () => {
+  const w = world({ enabled: true, welcomeDM: { message: 'hi {user}' } });
+  await postPanel(w);
+  const id = idFrom(400 * 864e5);
+  await w.react({ emoji: { name: '✅' }, userId: id, messageId: 'panel1', channelId: 'verify', reaction: { guildId: 'g' } });
+  await w.react({ emoji: { name: '✅' }, userId: id, messageId: 'panel1', channelId: 'verify', reaction: { guildId: 'g' } });
+  assert.equal(w.dms.length, 1);
+});
