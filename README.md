@@ -13,6 +13,15 @@ A moderation and community bot for Outpost (Fluxer).
 5. **Self-assign roles**: `!rolemenu` posts a react-for-role menu (Twitch, YouTube, Free Games,
    Giveaways, Server Updates, Polls) and creates any missing roles.
 6. **Fun**: ⭐ starboard (3 stars → `#starboard`), giveaways, `!serverinfo`, `!userinfo`.
+7. **Modmail**: DM the bot and a thread opens in `#modmail` (Moderators are pinged). Staff replies
+   go back to the member; lines starting with `//` stay as internal notes.
+8. **Tickets**: `!ticketpanel` posts a react-to-open panel; each ticket is a private thread. `!close` ends one.
+9. **Leveling**: 15–25 XP per message (once a minute). Level 5 gives **Trusted**. `!rank`, `!leaderboard`.
+10. **Scheduled posts**: one-off or repeating announcements that survive restarts.
+11. **Welcome image card** with the member's avatar (`!welcomepreview` to check it).
+12. **Reliability**: crash and reconnect alerts in `#automod-log`, clean shutdowns under pm2.
+
+Chat logs (edits/deletes) go to `#message-log`; server changes go to `#logs`.
 
 Owner, Admin, Moderator and Bot roles are never touched by automod. `!help` lists only the
 commands the person asking can use.
@@ -29,6 +38,11 @@ commands the person asking can use.
 | `!purge 20` | Manage messages (Admin, Moderator) | bulk delete |
 | `!giveaway 1h 1 Prize`, `!gend id`, `!greroll id` | Manage messages | giveaways (react 🎉 to enter) |
 | `!rolemenu` | Manage roles | post the role menu in the current channel |
+| `!rank [@user]`, `!leaderboard` | everyone | levels |
+| `!ticketpanel`, `!close` | Manage messages | ticket panel / close a ticket or modmail thread |
+| `!schedule in\|every 2h #channel text`, `!schedules`, `!unschedule 3` | Manage messages | scheduled posts |
+| `!lockdown [#channel]`, `!unlock`, `!slowmode 10s` | Manage channels | lock a channel, slowmode |
+| `!welcomepreview`, `!reload` | Manage server | preview the welcome card, reload `config.json` |
 
 A moderator can't act on anyone whose highest role is the same as or above their own.
 
