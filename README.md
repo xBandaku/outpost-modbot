@@ -73,7 +73,7 @@ commands the person asking can use.
 | `!mute @user [10m]`, `!unmute` | Manage roles (Admin) | Muted role, optional duration |
 | `!kick` | Kick members (Admin, Moderator) | kick |
 | `!accept [note]`, `!deny [reason]` | Ban members (Admin) | decide a ban appeal (inside its thread) |
-| `!ban`, `!unban` | Ban members (Admin) | ban |
+| `!ban @user [7d] reason`, `!unban`, `!tempbans` | Ban members (Admin) | ban, permanently or for a time (s/m/h/d, up to 365d). Temporary bans lift themselves, even after a restart or if the PC was off, and the member is DMed (with `appeals.inviteUrl` if set). `!tempbans` lists running ones; `!unban` or an accepted appeal cancels the timer |
 | `!purge 20` | Manage messages (Admin, Moderator) | bulk delete |
 | `!giveaway 1h 1 Prize`, `!gend id`, `!greroll id` | Manage messages | giveaways (react 🎉 to enter) |
 | `!rolemenu` | Manage roles | post the role menu in the current channel |

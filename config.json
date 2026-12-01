@@ -38,7 +38,7 @@
     "commandReplySeconds": 10,
     "deleteCommand": true,
     "actionNoticeSeconds": 15,
-    "keep": ["help", "serverinfo", "userinfo", "rank", "leaderboard", "history", "case", "warnings", "schedules", "rolemenu", "ticketpanel", "honeypot", "giveaway", "welcomepreview", "close"]
+    "keep": ["help", "serverinfo", "userinfo", "rank", "leaderboard", "history", "case", "warnings", "schedules", "tempbans", "modsummary", "rolemenu", "ticketpanel", "honeypot", "giveaway", "welcomepreview", "close"]
   },
   "verification": {
     "enabled": true,

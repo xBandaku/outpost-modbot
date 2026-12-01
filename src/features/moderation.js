@@ -73,6 +73,51 @@ export function setupModeration(ctx) {
     return member;
   }
 
+  // ---------- temporary bans ----------
+
+  const MAX_TEMPBAN_MS = 365 * 864e5;
+  const tempbans = new JsonFile(join(ctx.dataDir, 'tempbans.json'), {}); // "guildId:userId" -> unban time (ms)
+  const unbanTimers = new Map();
+
+  function scheduleUnban(guild, userId, until) {
+    const key = `${guild.id}:${userId}`;
+    clearTimeout(unbanTimers.get(key));
+    const delay = Math.min(Math.max(until - Date.now(), 0), 2 ** 31 - 1); // setTimeout's ~24.8 day limit
+    unbanTimers.set(key, setTimeout(() => {
+      if (Date.now() < until) return scheduleUnban(guild, userId, until);
+      expireTempBan(guild, userId).catch((e) => console.warn(`[tempban] auto-unban failed: ${e.message}`));
+    }, delay));
+    unbanTimers.get(key).unref?.();
+  }
+
+  async function expireTempBan(guild, userId) {
+    const key = `${guild.id}:${userId}`;
+    if (!(key in tempbans.data)) return; // unbanned some other way in the meantime
+    try {
+      await guild.unban(userId, 'Temporary ban ended');
+    } catch (err) {
+      // Already unbanned by hand in the server settings: nothing left to do but tidy up.
+      if (!/unknown ban|not banned|404/i.test(err.message)) throw err;
+    }
+    ctx.clearTempBan(guild.id, userId);
+    await recordCase(guild, { userId, type: 'unban', moderator: null, reason: 'Temporary ban ended', title: 'Temporary ban ended' });
+    const invite = config.appeals?.inviteUrl ? `\nYou can rejoin here: ${config.appeals.inviteUrl}` : '';
+    const user = await client.users.resolve(userId).catch(() => null);
+    await user?.send(`✅ Your temporary ban from **${guild.name}** has ended.${invite}`).catch(() => {});
+  }
+
+  /** Forgets a temporary ban (manual unban, accepted appeal, or it ran out). */
+  ctx.clearTempBan = (guildId, userId) => {
+    const key = `${guildId}:${userId}`;
+    clearTimeout(unbanTimers.get(key));
+    unbanTimers.delete(key);
+    if (key in tempbans.data) {
+      delete tempbans.data[key];
+      tempbans.save();
+    }
+  };
+  ctx.expireTempBan = expireTempBan;
+
   // ---------- mute evasion: leaving and rejoining doesn't clear a mute or timeout ----------
 
   // "guildId:userId" -> timeout end (ms), saved when a timed-out member leaves.
@@ -308,15 +353,35 @@ export function setupModeration(ctx) {
   });
 
   ctx.command({
-    name: 'ban', category: MOD, perm: P.BanMembers, needsMember: true, usage: 'ban @user reason', description: 'ban a member',
-    run: async ({ message, guild, moderator, target, reason }) => {
+    name: 'ban', category: MOD, perm: P.BanMembers, needsMember: true, usage: 'ban @user [7d] reason', description: 'ban a member (optional duration: they are unbanned automatically)',
+    run: async ({ message, guild, moderator, target, args }) => {
       const err = await ctx.canAct(guild, moderator, target, 'bannable');
       if (err) return message.reply(err);
+      const ms = parseDuration(args[1]);
+      if (ms && ms > MAX_TEMPBAN_MS) return message.reply('Temporary bans can be at most 365 days. Leave out the duration for a permanent ban.');
+      const reason = args.slice(ms ? 2 : 1).join(' ') || 'No reason given';
+      const length = ms ? formatDuration(ms) : null;
       ctx.removals.mark(target.id);
-      await ctx.notifyBan?.(target.user, guild, reason); // DM first: after the ban we may not reach them
-      await target.ban({ reason, deleteMessageSeconds: 86400 });
-      const c = await recordCase(guild, { target, type: 'ban', moderator, reason, title: 'Member banned' });
-      await message.reply(`🔨 Banned **${target.user.username}** and removed their messages from the last day (case #${c.id}). Reason: ${reason}`);
+      await ctx.notifyBan?.(target.user, guild, reason, length); // DM first: after the ban we may not reach them
+      await target.ban({ reason: length ? `${reason} (${length})` : reason, deleteMessageSeconds: 86400 });
+      if (ms) {
+        const until = Date.now() + ms;
+        tempbans.data[`${guild.id}:${target.id}`] = until;
+        tempbans.save();
+        scheduleUnban(guild, target.id, until);
+      }
+      const c = await recordCase(guild, { target, type: 'ban', moderator, reason, duration: length ?? 'permanent', title: length ? `Member banned for ${length}` : 'Member banned' });
+      await message.reply(`🔨 Banned **${target.user.username}** ${length ? `for **${length}**` : 'permanently'} and removed their messages from the last day (case #${c.id}). Reason: ${reason}`);
+    },
+  });
+
+  ctx.command({
+    name: 'tempbans', category: MOD, perm: P.BanMembers, usage: 'tempbans', description: 'list temporary bans and when they end',
+    run: async ({ message, guild }) => {
+      const list = Object.entries(tempbans.data).filter(([k]) => k.startsWith(`${guild.id}:`)).sort((a, b) => a[1] - b[1]);
+      if (!list.length) return message.reply('No temporary bans running.');
+      const when = (t) => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
+      await message.reply(`**${list.length} temporary ban(s):**\n${list.map(([k, t]) => `<@${k.split(':')[1]}> until ${when(t)} (${formatDuration(Math.max(0, t - Date.now()))} left)`).join('\n')}`);
     },
   });
 
@@ -326,6 +391,7 @@ export function setupModeration(ctx) {
       const id = ctx.targetId(message, args[0]);
       if (!id) return message.reply('Give the user ID to unban.');
       await guild.unban(id, `Unbanned by ${moderator.user.username}`);
+      ctx.clearTempBan(guild.id, id);
       const c = await recordCase(guild, { userId: id, type: 'unban', moderator, reason: args.slice(1).join(' '), title: 'Member unbanned', color: 'good' });
       await message.reply(`✅ Unbanned user \`${id}\` (case #${c.id}).`);
     },
@@ -469,11 +535,16 @@ export function setupModeration(ctx) {
   });
 
   client.on(Events.Ready, () => {
-    // Restore timed mutes after a restart.
+    // Restore timed mutes and temporary bans after a restart (ones that ended while offline run straight away).
     for (const [key, until] of Object.entries(mutes.data)) {
       const [guildId, userId] = key.split(':');
       const guild = client.guilds.get(guildId);
       if (guild && until) scheduleUnmute(guild, userId, until);
+    }
+    for (const [key, until] of Object.entries(tempbans.data)) {
+      const [guildId, userId] = key.split(':');
+      const guild = client.guilds.get(guildId);
+      if (guild) scheduleUnban(guild, userId, until);
     }
   });
 

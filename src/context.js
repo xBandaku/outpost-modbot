@@ -79,7 +79,7 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
      */
     card({ kind = 'info', title, author, summary, details = [], fields = [], footer, thumbnail }) {
       const e = new EmbedBuilder().setTitle(title).setColor(KIND_COLORS[kind] ?? KIND_COLORS.info);
-      if (author) {
+      if (author && (author.globalName || author.username)) {
         e.setAuthor({ name: author.globalName || author.username, iconURL: author.displayAvatarURL?.({ size: 64 }) ?? undefined });
       }
       const body = [summary, details.length ? details.join('\n') : null].filter(Boolean).join('\n\n');

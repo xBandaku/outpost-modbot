@@ -26,10 +26,11 @@ export function setupAppeals(ctx) {
   }
 
   /** Called by the ban command before banning, while the bot can still DM them. */
-  ctx.notifyBan = async (user, guild, reason) => {
+  ctx.notifyBan = async (user, guild, reason, length = null) => {
     if (!cfg.enabled) return;
+    const how = length ? `for **${length}** (you'll be unbanned automatically)` : 'permanently';
     await user.send(
-      `🔨 You have been banned from **${guild.name}**.\n📝 Reason: ${reason}\n\n` +
+      `🔨 You have been banned from **${guild.name}** ${how}.\n📝 Reason: ${reason}\n\n` +
       `If you think this was a mistake, reply here with **why you should be unbanned**. Your appeal goes to the staff team.`,
     ).catch(() => {});
   };
@@ -119,6 +120,7 @@ export function setupAppeals(ctx) {
         return message.reply(`⚠️ Couldn't unban them: ${err.message}`);
       }
       ctx.cases?.add(guild.id, { userId, type: 'unban', moderatorId: moderator.id, reason: `Appeal accepted: ${note}` });
+      ctx.clearTempBan?.(guild.id, userId);
       delete store.data.denied[userId];
     } else {
       store.data.denied[userId] = Date.now();
