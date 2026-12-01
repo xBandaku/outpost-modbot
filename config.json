@@ -1,55 +1,54 @@
 {
   "prefix": "!",
-
   "roles": {
     "member": "Member",
     "muted": "Muted",
-    "exempt": ["Owner", "Admin", "Moderator", "Bot"]
+    "exempt": [
+      "Owner",
+      "Admin",
+      "Moderator",
+      "Bot"
+    ],
+    "staff": [
+      "Admin",
+      "Moderator"
+    ]
   },
-
   "channels": {
     "modLog": "logs",
     "automodLog": "automod-log"
   },
-
   "autoRole": true,
-
   "welcome": {
     "enabled": true,
     "channel": "hangout",
     "rulesChannel": "rules",
     "message": "👋 Welcome to **{server}**, {user}! You're member #{count}. Have a read of {rules}, then come say hi."
   },
-
   "goodbye": {
     "enabled": true,
     "channel": "hangout",
     "message": "👋 **{username}** has left {server}. We're now {count} members."
   },
-
   "automod": {
     "enabled": true,
-
     "spam": {
       "maxMessages": 5,
       "perSeconds": 5,
       "duplicateLimit": 3,
       "timeoutMinutes": 10
     },
-
     "maxMentions": 5,
-
     "blockInvites": true,
-    "allowedInviteHosts": ["outpost.unknowngamer.dev"],
-
+    "allowedInviteHosts": [
+      "outpost.unknowngamer.dev"
+    ],
     "capsPercent": 80,
     "capsMinLength": 15,
-
     "bannedWords": [],
-
-    "deleteOnViolation": true
+    "deleteOnViolation": true,
+    "ignoreChannels": []
   },
-
   "ai": {
     "enabled": true,
     "model": "claude-haiku-5-5",
@@ -57,48 +56,82 @@
     "minLength": 4,
     "maxChecksPerDay": 5000
   },
-
   "warnings": {
     "timeoutAt": 3,
     "timeoutMinutes": 60,
     "kickAt": 5
   },
-
   "logging": {
     "enabled": true,
     "channel": "logs",
     "messages": true,
     "server": true,
     "voice": true,
-    "cachedMessagesPerChannel": 200
+    "cachedMessagesPerChannel": 200,
+    "messageChannel": "message-log",
+    "ignoreChannels": [
+      "logs",
+      "message-log",
+      "automod-log",
+      "starboard"
+    ]
   },
-
   "raid": {
     "enabled": true,
     "joins": 8,
     "perSeconds": 30,
     "cooldownMinutes": 5
   },
-
   "newAccountDays": 7,
-
   "reactionRoles": {
     "title": "🎭 Pick your roles",
     "intro": "React below to get pinged about the things you care about. Remove your reaction to drop a role.",
     "roles": [
-      { "emoji": "🟣", "role": "Twitch Ping", "label": "when we go live on Twitch", "color": 9520895 },
-      { "emoji": "🔴", "role": "YouTube Ping", "label": "new YouTube videos", "color": 16711680 },
-      { "emoji": "🎮", "role": "Free Games", "label": "free and discounted games", "color": 3066993 },
-      { "emoji": "🎉", "role": "Giveaways", "label": "new giveaways", "color": 15277667 },
-      { "emoji": "📢", "role": "Server Updates", "label": "server news and changes", "color": 3447003 },
-      { "emoji": "📊", "role": "Polls", "label": "new polls", "color": 15105570 }
+      {
+        "emoji": "🟣",
+        "role": "Twitch Ping",
+        "label": "when we go live on Twitch",
+        "color": 9520895
+      },
+      {
+        "emoji": "🔴",
+        "role": "YouTube Ping",
+        "label": "new YouTube videos",
+        "color": 16711680
+      },
+      {
+        "emoji": "🎮",
+        "role": "Free Games",
+        "label": "free and discounted games",
+        "color": 3066993
+      },
+      {
+        "emoji": "🎉",
+        "role": "Giveaways",
+        "label": "new giveaways",
+        "color": 15277667
+      },
+      {
+        "emoji": "📢",
+        "role": "Server Updates",
+        "label": "server news and changes",
+        "color": 3447003
+      },
+      {
+        "emoji": "📊",
+        "role": "Polls",
+        "label": "new polls",
+        "color": 15105570
+      }
     ]
   },
-
   "starboard": {
     "enabled": true,
     "channel": "starboard",
     "emoji": "⭐",
     "threshold": 3
+  },
+  "health": {
+    "alertAfterSeconds": 60
   }
 }

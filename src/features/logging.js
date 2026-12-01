@@ -9,6 +9,17 @@ export function setupLogging(ctx) {
   if (!opts.enabled) return;
   const channelName = opts.channel ?? config.channels.modLog;
 
+  // Chatty events (edits, deletes, voice) go to their own channel when it exists, so #logs stays readable.
+  // Both helpers read config each time, so !reload applies changes immediately.
+  const chatChannel = (guild) => {
+    const name = config.logging?.messageChannel;
+    return name && ctx.findChannel(guild, name) ? name : channelName;
+  };
+  const ignored = (guild, channelId) => {
+    const name = guild.channels.get(channelId)?.name;
+    return !!name && (config.logging?.ignoreChannels ?? []).includes(name);
+  };
+
   // ---------- messages ----------
 
   if (opts.messages) {
@@ -16,8 +27,8 @@ export function setupLogging(ctx) {
       if (newMessage.partial || newMessage.author?.bot || !newMessage.guildId) return;
       if (!oldMessage || oldMessage.content === newMessage.content) return; // unknown before-text, or only an embed loaded
       const guild = newMessage.guild ?? (await newMessage.resolveGuild().catch(() => null));
-      if (!guild) return;
-      await ctx.log(guild, channelName, ctx.card({
+      if (!guild || ignored(guild, newMessage.channelId)) return;
+      await ctx.log(guild, chatChannel(guild), ctx.card({
         kind: 'message', title: '✏️ Message edited', author: newMessage.author,
         summary: `<@${newMessage.author.id}> edited a message in <#${newMessage.channelId}>. ${ctx.jumpLink(guild.id, newMessage.channelId, newMessage.id)}`,
         details: [`**Before**\n${quote(oldMessage.content, 700)}`, `**After**\n${quote(newMessage.content, 700)}`],
@@ -28,9 +39,9 @@ export function setupLogging(ctx) {
     client.on(Events.MessageDelete, async (message) => {
       if (!message.guildId || ctx.botDeleted.has(message.id) || message.author?.bot) return;
       const guild = client.guilds.get(message.guildId);
-      if (!guild) return;
+      if (!guild || ignored(guild, message.channelId)) return;
       const who = message.author ? `<@${message.author.id}>` : 'Someone';
-      await ctx.log(guild, channelName, ctx.card({
+      await ctx.log(guild, chatChannel(guild), ctx.card({
         kind: 'delete', title: '🗑️ Message deleted', author: message.author,
         summary: `${who}'s message in <#${message.channelId}> was deleted.`,
         details: [message.content != null ? quote(message.content) : '> *Text unknown: it was sent before the bot last started.*'],
@@ -41,8 +52,8 @@ export function setupLogging(ctx) {
     client.on(Events.MessageDeleteBulk, async ({ ids, channelId, guildId }) => {
       if (!guildId || ctx.purging === channelId) return; // !purge already logs itself
       const guild = client.guilds.get(guildId);
-      if (guild) {
-        await ctx.log(guild, channelName, ctx.card({
+      if (guild && !ignored(guild, channelId)) {
+        await ctx.log(guild, chatChannel(guild), ctx.card({
           kind: 'delete', title: '🗑️ Messages bulk-deleted', summary: `**${ids.length}** messages were deleted in <#${channelId}>.`,
         }));
       }
@@ -86,7 +97,7 @@ export function setupLogging(ctx) {
         !before ? ['🔊 Joined voice', `${user} joined <#${after}>.`, 'info']
           : !after ? ['🔇 Left voice', `${user} left <#${before}>.`, 'message']
             : ['🔀 Switched voice channel', `${user} moved from <#${before}> to <#${after}>.`, 'info'];
-      await ctx.log(guild, channelName, ctx.card({ kind, title, summary, author: await ctx.resolveUser(guild, state.user_id) }));
+      await ctx.log(guild, chatChannel(guild), ctx.card({ kind, title, summary, author: await ctx.resolveUser(guild, state.user_id) }));
     });
   }
 }

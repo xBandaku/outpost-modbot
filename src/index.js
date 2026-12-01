@@ -11,6 +11,7 @@ import { setupLogging } from './features/logging.js';
 import { setupReactionRoles } from './features/roles.js';
 import { setupFun } from './features/fun.js';
 import { setupHealth } from './features/health.js';
+import { setupTools } from './features/tools.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = JSON.parse(readFileSync(join(ROOT, 'config.json'), 'utf8'));
@@ -34,6 +35,7 @@ setupMembers(ctx);
 setupLogging(ctx);
 setupReactionRoles(ctx);
 setupFun(ctx);
+setupTools(ctx, { configPath: join(ROOT, 'config.json') });
 setupHealth(ctx); // shutdown, crash and reconnect handling
 
 // ---------- !help, built from every registered command ----------
