@@ -3,6 +3,7 @@ import { existsSync, readdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { backupDir, runBackup } from '../backup.js';
 import { uploadOffsite, OFFSITE_DEFAULTS } from '../offsite.js';
+import { saveAll } from '../jsonfile.js';
 
 const dayOf = (t) => new Date(t).toDateString();
 
@@ -51,6 +52,7 @@ export function setupBackup(ctx, { projectRoot = dirname(ctx.dataDir), upload = 
 
   function backupNow(now = Date.now()) {
     ctx.stats?.flush?.(); // write pending counters first so the copy is current
+    saveAll(); // and every per-server store
     const r = runBackup({ dataDir: ctx.dataDir, destDir, keep: cfg.keep, now });
     console.log(`[backup] ${r.files} files (${Math.round(r.bytes / 1024)} KB) → ${r.path}${r.removed ? `, removed ${r.removed} old` : ''}`);
     return r;

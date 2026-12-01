@@ -54,6 +54,7 @@ export function setupBotStatus(ctx, { env = process.env } = {}) {
           `🌐 **Servers** ${ctx.guildList().length} · **commands** ${ctx.commands.size}`,
           `💾 **Last backup** ${backup ? `\`${backup}\`` : 'none yet'}${ctx.backupOffsite?.enabled ? ` · off-site ${ctx.backupOffsite.last ? ts(ctx.backupOffsite.last.at) : 'not yet'}` : ''}`,
           `💥 **Last crash** ${crash ? `${ts(crash.at)}${crash.error ? `: \`${String(crash.error).split('\n')[0].slice(0, 120)}\`` : ''}` : 'none recorded'}`,
+          (() => { const sizes = ctx.serverSizes?.() ?? {}; const total = Object.values(sizes).reduce((a, b) => a + b, 0); return `🗂️ **Data** ${Math.round(total / 1024)} KB across ${Object.keys(sizes).length} server folder(s) · this server ${Math.round((sizes[guild.id] ?? 0) / 1024)} KB`; })(),
           q ? `📡 **API** ${q.requests} requests, ${q.limited} rate-limited, ${q.failed} failed` : null,
           gaps.length ? `\n**⚠️ Not working yet (${gaps.length})**\n${gaps.join('\n')}` : '✅ Every switched-on feature has what it needs.',
         ].filter(Boolean),

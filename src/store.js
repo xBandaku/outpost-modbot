@@ -1,13 +1,13 @@
 // Warnings saved to a JSON file so they survive bot restarts.
-import { readFileSync, writeFileSync, renameSync, existsSync, mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { JsonFile } from './jsonfile.js';
 
 export class WarningStore {
   /** expireDays: warnings older than this stop counting toward penalties (0 or null = never). */
   constructor(path, { expireDays = 0 } = {}) {
     this.path = path;
     this.expireDays = expireDays;
-    this.data = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : {};
+    this.file = new JsonFile(path, {}); // stored per server (see partitions.js)
+    this.data = this.file.data;
   }
 
   key(guildId, userId) {
@@ -56,11 +56,8 @@ export class WarningStore {
     return count;
   }
 
-  // Write to a temp file, then rename, so a crash mid-write can't corrupt the file.
   save() {
-    mkdirSync(dirname(this.path), { recursive: true });
-    const tmp = `${this.path}.tmp`;
-    writeFileSync(tmp, JSON.stringify(this.data, null, 2));
-    renameSync(tmp, this.path);
+    this.file.data = this.data;
+    this.file.save();
   }
 }
