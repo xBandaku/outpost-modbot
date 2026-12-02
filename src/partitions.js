@@ -38,6 +38,8 @@ export const PARTITIONS = {
   'suggestions.json': [{ path: 'next', kind: 'key' }, { path: 'items', kind: 'prefix' }],
   'tags.json': [{ path: 'guilds', kind: 'key' }],
   'temproles.json': [{ path: 'items', kind: 'field' }],
+  'rolemenus.json': [{ path: 'next', kind: 'key' }, { path: 'menus', kind: 'prefix' }],
+  'lockdowns.json': [{ path: '', kind: 'field' }],
   'voice.json': [{ path: 'rooms', kind: 'key' }, { path: 'statChannels', kind: 'key' }],
 };
 

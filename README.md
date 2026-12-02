@@ -169,6 +169,7 @@ Mistyped commands get a "did you mean".
 | `!punishment 3 timeout 1h` `!punishments` | Manage server | The punishment ladder (default: 1h timeout at 3, kick at 5) |
 | `!purge 20` | Manage messages | Bulk delete |
 | `!lockdown [#ch]` `!unlock` `!slowmode 10s` `!raidmode on` | Manage channels | Lock a channel, slowmode, raid mode |
+| `!lockdown all [reason]` `!unlock all` | Manage roles | Lock every public text channel at once (hidden, staff and log channels are skipped); undo restores each exactly |
 | `!modsummary [days]` | Time out members | Moderation recap |
 | `!remind 2h text` `!reminders` `!unremind 3` | Time out members | Personal reminders (up to 365 days) |
 
@@ -222,7 +223,8 @@ A moderator can't act on anyone whose highest role is equal to or above their ow
 | `!levelreward 10 Regular` `!levelreward remove 10` | Manage server | Level role rewards |
 | `!tempvoice setup` | Manage server | Create the **➕ Create a room** channel |
 | `!statchannels setup` / `remove` | Manage server | Member and online count channels |
-| `!rolemenu` `!welcomepreview` | Manage roles / server | Role menu; preview the welcome card |
+| `!rolemenu` `!welcomepreview` | Manage roles / server | Default role menu; preview the welcome card |
+| `!rolemenu new <title>` `add <n> <emoji> <role>` `remove <n> <emoji>` `unique <n> on` `list` `delete <n>` | Manage roles | Build your own role menus (custom emoji work; `unique` = pick one, for colour roles). Roles with mod/admin powers are refused |
 | `!schedule in\|every 2h #ch text` `!schedules` `!unschedule` | Manage messages | Scheduled posts |
 | `!freegames check` `!freegames stores epic steam gog` `!freegames roles` | Manage server | Free game alerts |
 | `!rss add <url> [#ch]` `!rss list` `!rss remove` `!rss preset` `!rss steam <game>` | Manage server | RSS / Steam patch notes |
