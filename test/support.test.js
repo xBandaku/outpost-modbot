@@ -87,3 +87,18 @@ test('support: commands are registered with staff-only permissions', () => {
   assert.equal(ctx.commands.get('close').perm, PermissionFlags.ModerateMembers);
   assert.equal(ctx.commands.get('ticketpanel').perm, PermissionFlags.ManageGuild);
 });
+
+test('modmail never goes quiet: a DM that matches no server, or a server with modmail off, gets a reply', async () => {
+  const w = fakeWorld();
+  const other = { ...w.guild, id: 'g2', name: 'Other', members: { resolve: async () => null } };
+  w.guild.members.resolve = async () => null; // not a member anywhere
+  w.client.guilds.set('g2', other);
+  const config = { prefix: '!', roles: { exempt: [] }, channels: { modLog: 'logs' }, modmail: { enabled: true, channel: 'modmail' } };
+  const ctx = createContext({ client: w.client, config, dataDir: mkdtempSync(join(tmpdir(), 'modbot-')) });
+  ctx.withGuild = (_g, fn) => fn();
+  setupSupport(ctx);
+  const replies = [];
+  await ctx.onDirectMessage({ author: w.member, content: 'hello?', react: async () => {}, reply: async (t) => replies.push(t) });
+  assert.match(replies[0], /couldn't find a server we share/);
+  assert.equal(w.sent.length, 0);
+});

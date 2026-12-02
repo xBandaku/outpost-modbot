@@ -114,11 +114,31 @@ test('bug: two quick stars posted the same message to the starboard twice', asyn
   client.channels.send = async (id, p) => { await new Promise((r) => setTimeout(r, 10)); client.sent.push({ id, p }); return { id: `s${client.sent.length}` }; };
   const ctx = createContext({ client, config: baseConfig({ starboard: { enabled: true, channel: 'starboard', emoji: '⭐', threshold: 3 } }), dataDir: tmp() });
   setupFun(ctx);
-  const msg = { id: 'orig', channelId: 'c1', author: { id: 'u', username: 'u', bot: false }, content: 'nice' };
-  const ev = (count) => ({ emoji: { name: '⭐' }, messageId: 'orig', channelId: 'c1', message: msg, reaction: { guildId: 'A', count } });
+  // Like Outpost: the event's reaction.count is always 1; the real total is on the fetched message.
+  const msg = () => ({ id: 'orig', channelId: 'c1', author: { id: 'u', username: 'u', bot: false }, content: 'nice', reactions: [{ emoji: { name: '⭐' }, count: 3 }] });
+  client.channels.fetchMessage = async (ch, id) => (ch === 'sb' ? { id, edit: async () => {} } : msg());
+  const ev = () => ({ emoji: { name: '⭐' }, messageId: 'orig', channelId: 'c1', reaction: { guildId: 'A', count: 1 } });
   const [h] = client.handlers.get('messageReactionAdd');
-  await Promise.all([h(ev(3)), h(ev(4))]);
+  await Promise.all([h(ev()), h(ev())]);
   assert.equal(client.sent.filter((s) => s.id === 'sb').length, 1, 'posted once; the second star edits it');
+});
+
+test('bug: the starboard never posted, because the reaction event always says count 1', async () => {
+  const board = { id: 'sb', name: 'starboard' };
+  const g = mkGuild('A', [board, { id: 'c1', name: 'hangout' }]);
+  const client = mkClient([g]);
+  client.channels.send = async (id, p) => { client.sent.push({ id, p }); return { id: `s${client.sent.length}` }; };
+  const ctx = createContext({ client, config: baseConfig({ starboard: { enabled: true, channel: 'starboard', emoji: '⭐', threshold: 3 } }), dataDir: tmp() });
+  setupFun(ctx);
+  let stars = 2;
+  client.channels.fetchMessage = async (ch, id) => (ch === 'sb' ? { id, edit: async () => {} } : { id: 'orig', channelId: 'c1', author: { id: 'u', username: 'u', bot: false }, content: 'nice', reactions: [{ emoji: { name: '⭐️' }, count: stars }] });
+  const [h] = client.handlers.get('messageReactionAdd');
+  await h({ emoji: { name: '⭐' }, messageId: 'orig', channelId: 'c1', reaction: { guildId: 'A', count: 1 } });
+  assert.equal(client.sent.length, 0, '2 stars: below the threshold');
+  stars = 3;
+  await h({ emoji: { name: '⭐' }, messageId: 'orig', channelId: 'c1', reaction: { guildId: 'A', count: 1 } });
+  assert.equal(client.sent.length, 1, '3 stars on the message: posted, even though the event said 1');
+  assert.match(client.sent[0].p.content, /⭐ \*\*3\*\*/);
 });
 
 test('bug: a failed !purge left the "purging" flag set, hiding that channel\'s bulk deletes from the log', async () => {

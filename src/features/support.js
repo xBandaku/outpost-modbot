@@ -15,6 +15,7 @@ export function setupSupport(ctx) {
   const open = new JsonFile(join(ctx.dataDir, 'support.json'), { threads: {}, panels: [] });
   const key = (kind, userId) => `${kind}:${userId}`;
   const byThread = (threadId) => Object.entries(open.data.threads).find(([, t]) => t.threadId === threadId);
+  ctx.supportThreads = () => open.data.threads; // for !debug modmail
   const opening = new Map(); // userId -> Promise<threadId>, so two quick DMs don't open two threads
   const ticketOpening = new Set(); // userIds whose ticket is being created right now
   const staffPing = (guild) => {
@@ -107,10 +108,27 @@ export function setupSupport(ctx) {
         }
         guild = shared[0] ?? (ctx.guildList().length === 1 ? home() : null);
       }
-      if (!guild || !modmailOn(guild)) return;
+      // Never go quiet: before, these cases just returned and the person got no answer at all.
+      if (!guild) {
+        console.warn(`[modmail] DM from ${uid}: no shared server with modmail on`);
+        return message.reply("I couldn't find a server we share that takes messages for staff. Message a moderator directly, or ask them to turn on modmail (`!set modmailon on`).");
+      }
+      if (!modmailOn(guild)) {
+        console.warn(`[modmail] DM from ${uid}: modmail is off in ${guild.name}`);
+        return message.reply(`**${guild.name}** isn't taking messages for staff right now. Please message a moderator directly.`);
+      }
       await ctx.withGuild(guild, () => relayToModmail(message, guild));
     } catch (err) {
-      console.warn(`[modmail] ${err.message}`);
+      console.warn(`[modmail] DM from ${uid}: ${err.message}`);
+      // Tell staff too (e.g. "#modmail not found"), so a broken modmail doesn't go unnoticed.
+      const g = open.data.threads[key('modmail', uid)]?.guildId ?? null;
+      const guild = (g && client.guilds.get(g)) ?? (ctx.guildList().length === 1 ? home() : null);
+      if (guild) {
+        await ctx.withGuild(guild, () => ctx.log(guild, config.channels.automodLog, ctx.card({
+          kind: 'danger', title: '📭 Modmail failed', summary: `<@${uid}> tried to message staff, but it didn't go through.`,
+          details: [`⚠️ ${err.message}`, `Run \`${config.prefix}setup\` to create a missing #${config.modmail?.channel ?? 'modmail'}.`],
+        }))).catch(() => {});
+      }
       await message.reply("Sorry, I couldn't reach the staff team right now. Please try again later.").catch(() => {});
     }
   };

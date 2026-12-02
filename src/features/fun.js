@@ -53,13 +53,23 @@ export function setupFun(ctx) {
 
   // ---------- starboard ----------
 
+  // "⭐" and "⭐️" (with the emoji variation selector) are the same star.
+  const sameEmoji = (a, b) => String(a ?? '').replace(/️/g, '') === String(b ?? '').replace(/️/g, '');
+  /** How many of `emoji` a message has, from its reactions (0 if none). */
+  const starCount = (msg, emoji) => {
+    for (const r of msg?.reactions?.cache?.values?.() ?? msg?.reactions ?? []) {
+      if (sameEmoji(r.emoji?.name, emoji)) return Number(r.count) || 0;
+    }
+    return 0;
+  };
+  ctx.starCount = starCount;
   const star = ctx.live(() => config.starboard ?? {});
   if (star?.enabled) {
     const posted = new JsonFile(join(ctx.dataDir, 'starboard.json'), {}); // original message id -> starboard message id
     const starLocks = new Map(); // message id -> tail of its queue
 
     client.on(Events.MessageReactionAdd, async (p) => {
-      if (p.emoji.name !== star.emoji || !p.reaction?.guildId) return;
+      if (!sameEmoji(p.emoji?.name, star.emoji) || !p.reaction?.guildId) return;
       const guild = client.guilds.get(p.reaction.guildId);
       const board = guild && ctx.findChannel(guild, star.channel);
       if (!board || p.channelId === board.id) return;
@@ -74,10 +84,13 @@ export function setupFun(ctx) {
 
     async function starOne(p, guild, board) {
       try {
-        const msg = p.message ?? (await p.reaction.fetchMessage());
-        if (msg.author.bot || p.reaction.count < star.threshold) return;
-        const header = `${star.emoji} **${p.reaction.count}** · <#${msg.channelId}>`;
-        ctx.onStar?.({ guildId: guild.id, authorId: msg.author.id, messageId: msg.id, count: p.reaction.count }); // for !stars
+        // The reaction event always says count 1 (it's one person's reaction, not the total), so the
+        // starboard never reached its threshold. Read the real total from a fresh copy of the message.
+        const msg = await client.channels.fetchMessage(p.channelId, p.messageId).catch(() => null) ?? p.message ?? (await p.reaction.fetchMessage());
+        const count = starCount(msg, star.emoji);
+        if (msg.author.bot || count < star.threshold) return;
+        const header = `${star.emoji} **${count}** · <#${msg.channelId}>`;
+        ctx.onStar?.({ guildId: guild.id, authorId: msg.author.id, messageId: msg.id, count }); // for !stars
         const existing = posted.data[msg.id];
         if (existing) {
           const old = await client.channels.fetchMessage(board.id, existing).catch(() => null);

@@ -1,5 +1,9 @@
 {
   "prefix": "!",
+  "botOwners": [
+    "1577088899409248256",
+    "1576953022901125120"
+  ],
   "honeypot": {
     "enabled": true,
     "channel": "honeypot",
@@ -84,7 +88,8 @@
       "statchannels",
       "tempvoice",
       "counting",
-      "sticky"
+      "sticky",
+      "debug"
     ]
   },
   "verification": {
