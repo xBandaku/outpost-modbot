@@ -51,3 +51,24 @@ test('channel names never resolve to a voice channel or category with the same n
   assert.match(parseSetting({ type: 'channel' }, 'General', guild).error, /No channel/);
   assert.deepEqual(parseSetting({ type: 'channel' }, 'logs', guild), { value: 'logs' });
 });
+
+test('message delete/edit cards name the channel and author and carry the IDs; deletes list attachments', async () => {
+  const { setupLogging } = await import('../src/features/logging.js');
+  const { Events } = await import('@fluxerjs/core');
+  const channels = new Map([['1', { id: '1', name: 'mod-log' }], ['3', { id: '3', name: 'general' }]]);
+  channels.find = (fn) => [...channels.values()].find(fn);
+  const guild = { id: 'g', name: 'G', channels };
+  const handlers = new Map();
+  const client = { on: (e, fn) => handlers.set(e, fn), guilds: new Map([['g', guild]]), user: { id: 'bot' } };
+  const config = { prefix: '!', roles: { exempt: [] }, channels: { modLog: 'mod-log' }, logging: { enabled: true, messages: true, ignoreChannels: [] } };
+  const ctx = createContext({ client, config, dataDir: mkdtempSync(join(tmpdir(), 'modbot-lr-')) });
+  const posted = [];
+  ctx.log = async (g, ch, card) => { posted.push(card.toJSON()); return null; };
+  setupLogging(ctx);
+  const author = { id: 'u7', username: 'sam' };
+  await handlers.get(Events.MessageDelete)({ id: 'm9', guildId: 'g', channelId: '3', author, content: 'hi', attachments: new Map([['a', { name: 'cat.png' }]]) });
+  const card = posted.at(-1);
+  assert.deepEqual(card.fields.map((f) => [f.name, f.value]), [['Channel', '<#3>'], ['Author', '<@u7>']]);
+  assert.match(card.description, /1 attachment:\*\* cat\.png/);
+  assert.equal(card.footer.text, 'User ID u7 · Message ID m9 · Channel ID 3');
+});

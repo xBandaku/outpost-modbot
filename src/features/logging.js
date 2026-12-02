@@ -33,6 +33,12 @@ export function setupLogging(ctx) {
 
   // ---------- messages ----------
 
+  /** "📎 2 attachments: name.png, ..." for a deleted message, so staff know a file was removed too. */
+  const attachmentNote = (message) => {
+    const files = [...(message.attachments?.values?.() ?? [])];
+    return files.length ? `📎 **${files.length} attachment${files.length === 1 ? '' : 's'}:** ${files.map((a) => a.name ?? 'file').join(', ').slice(0, 300)}` : null;
+  };
+
   if (opts.messages) {
     client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
       if (newMessage.partial || newMessage.author?.bot || !newMessage.guildId) return;
@@ -43,7 +49,8 @@ export function setupLogging(ctx) {
         kind: 'message', title: '✏️ Message edited', author: newMessage.author,
         summary: `<@${newMessage.author.id}> edited a message in <#${newMessage.channelId}>. ${ctx.jumpLink(guild.id, newMessage.channelId, newMessage.id)}`,
         details: [`**Before**\n${quote(oldMessage.content, 700)}`, `**After**\n${quote(newMessage.content, 700)}`],
-        footer: `User ID ${newMessage.author.id}`,
+        fields: [['Channel', `<#${newMessage.channelId}>`], ['Author', `<@${newMessage.author.id}>`]],
+        footer: `User ID ${newMessage.author.id} · Message ID ${newMessage.id} · Channel ID ${newMessage.channelId}`,
       }));
       // Edits are common, so only the light-touch controls go on these cards.
       await ctx.attachActions?.(logMsg, { guildId: guild.id, targetId: newMessage.author.id, channelId: newMessage.channelId, messageId: newMessage.id }, ['🗑️', '⏱️']);
@@ -57,8 +64,9 @@ export function setupLogging(ctx) {
       await ctx.log(guild, routed(guild, 'messages', chatChannel(guild)), ctx.card({
         kind: 'delete', title: '🗑️ Message deleted', author: message.author,
         summary: `${who}'s message in <#${message.channelId}> was deleted.`,
-        details: [message.content != null ? quote(message.content) : '> *Text unknown: it was sent before the bot last started.*'],
-        footer: message.author ? `User ID ${message.author.id}` : undefined,
+        details: [message.content != null ? quote(message.content) : '> *Text unknown: it was sent before the bot last started.*', attachmentNote(message)].filter(Boolean),
+        fields: [['Channel', `<#${message.channelId}>`], message.author ? ['Author', `<@${message.author.id}>`] : null],
+        footer: `${message.author ? `User ID ${message.author.id} · ` : ''}Message ID ${message.id} · Channel ID ${message.channelId}`,
       }));
     });
 
@@ -68,6 +76,8 @@ export function setupLogging(ctx) {
       if (guild && !ignored(guild, channelId)) {
         await ctx.log(guild, routed(guild, 'messages', chatChannel(guild)), ctx.card({
           kind: 'delete', title: '🗑️ Messages bulk-deleted', summary: `**${ids.length}** messages were deleted in <#${channelId}>.`,
+          fields: [['Channel', `<#${channelId}>`], ['Messages', String(ids.length)]],
+          footer: `Channel ID ${channelId}`,
         }));
       }
     });
@@ -85,6 +95,7 @@ export function setupLogging(ctx) {
       await ctx.log(guild, routed(guild, d.category, mainChannel()), ctx.card({
         kind: d.kind, title: d.title, author: await ctx.resolveUser(guild, d.actorId),
         summary: d.summary, details: d.details,
+        footer: [d.actorId && `Actor ID ${d.actorId}`, d.targetId && `Target ID ${d.targetId}`].filter(Boolean).join(' · ') || undefined,
       }));
     });
   }

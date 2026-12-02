@@ -4,11 +4,14 @@
 import { join } from 'node:path';
 import { JsonFile } from '../jsonfile.js';
 import { SETTABLE } from '../settings.js';
+import { channelPermissions, missingPerms } from '../perms.js';
 
 const KEEP = 2000;
 const nameOf = (path) => Object.entries(SETTABLE).find(([, d]) => d.path === path)?.[0] ?? path;
 export const showValue = (v) => (Array.isArray(v) ? (v.length ? v.join(', ') : '(none)') : typeof v === 'boolean' ? (v ? 'on' : 'off')
   : v === undefined || v === null || v === '' ? '(not set)' : typeof v === 'object' ? (Object.values(v).join(', ') || '(none)').slice(0, 160) : String(v));
+
+const SEND_NEEDS = ['ViewChannel', 'SendMessages', 'EmbedLinks'];
 
 export function setupSettingsAudit(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
@@ -18,19 +21,66 @@ export function setupSettingsAudit(ctx) {
     const entry = {
       at: new Date().toISOString(), guildId: change.guildId, by: change.by ?? null, source: change.source ?? 'unknown',
       setting: nameOf(change.path), path: change.path, old: change.old ?? null, value: change.value ?? null, reset: !!change.reset,
+      channelId: change.channelId ?? null, // where the command was typed (not set for the dashboard)
     };
     store.data.entries.push(entry);
     if (store.data.entries.length > KEEP) store.data.entries.splice(0, store.data.entries.length - KEEP);
     store.save();
     const guild = client.guilds?.get?.(change.guildId);
     if (guild && ctx.log) {
-      ctx.withGuild(guild, () => ctx.log(guild, config.channels.modLog, ctx.card({
-        kind: 'info', title: '⚙️ Setting changed',
-        summary: `\`${entry.setting}\`: ${showValue(entry.old)} → **${showValue(entry.value)}**${entry.reset ? ' (reset to default)' : ''}`,
-        fields: [['By', entry.by ? `<@${entry.by}>` : 'unknown'], ['Via', entry.source]],
-      }))).catch?.(() => {});
+      ctx.withGuild(guild, async () => ctx.log(guild, config.channels.modLog, ctx.card({
+        kind: 'info', title: '⚙️ Setting changed', author: entry.by ? await Promise.resolve(ctx.resolveUser?.(guild, entry.by)).catch(() => undefined) : undefined, // no avatar beats no log
+        ...describeChange(guild, entry),
+      }))).catch?.((err) => console.warn(`[settings audit] ${err.message}`));
     }
     return entry;
+  }
+
+  /** Can the bot post embeds in this channel? Same calculation as the startup self-check. */
+  function botProblem(guild, channel) {
+    const me = guild.members?.me;
+    if (!me || !channel) return null;
+    const p = channelPermissions({
+      guildId: guild.id, everyonePerms: guild.roles?.get?.(guild.id)?.permissions,
+      memberRoles: [...(me.roles?.cache?.values?.() ?? [])], memberId: me.id,
+      overwrites: channel.permissionOverwrites?.cache ?? new Map(), adminBit: P.Administrator,
+    });
+    const missing = missingPerms(p, SEND_NEEDS, P);
+    return missing.length ? missing : null;
+  }
+
+  /** A value the way an admin wants to read it: channels and roles as clickable links, the rest as text. */
+  function pretty(guild, def, v) {
+    const one = (x) => {
+      if (def?.type === 'channel' || def?.type === 'channels') { const c = x && ctx.findChannel(guild, x); return c ? `<#${c.id}>` : `**${x}** (no such channel)`; }
+      if (def?.type === 'role' || def?.type === 'roles') { const r = x && ctx.findRole(guild, x); return r ? `<@&${r.id}>` : `**${x}** (no such role)`; }
+      return `**${showValue(x)}**`;
+    };
+    if (Array.isArray(v)) return v.length ? v.map(one).join(', ') : '(none)';
+    return v === undefined || v === null || v === '' ? '(not set)' : one(v);
+  }
+
+  /** summary / details / fields / footer for the "Setting changed" card. */
+  function describeChange(guild, entry) {
+    const def = SETTABLE[entry.setting];
+    const was = def ? pretty(guild, def, entry.old).replace(/\*\*/g, '') : showValue(entry.old);
+    const now = def ? pretty(guild, def, entry.value) : `**${showValue(entry.value)}**`;
+    const details = [];
+    if (def?.about) details.push(`📖 **What it does:** ${def.about}`);
+    if (entry.reset) details.push('↩️ Reset to the default value.');
+    if (def?.type === 'channel' && entry.value) {
+      const ch = ctx.findChannel(guild, entry.value);
+      const missing = botProblem(guild, ch);
+      if (missing) details.push(`⚠️ **The bot can't post there yet:** missing ${missing.join(', ')}. Give the bot role those permissions in <#${ch.id}>.`);
+      else if (ch) details.push(`✅ The bot can post in <#${ch.id}>.`);
+    }
+    const via = entry.source === 'dashboard' ? 'Dashboard' : entry.source;
+    return {
+      summary: `\`${entry.setting}\` changed: ${was} → ${now}`,
+      details,
+      fields: [['By', entry.by ? `<@${entry.by}>` : 'unknown'], ['Via', via], entry.channelId ? ['Typed in', `<#${entry.channelId}>`] : null],
+      footer: `${entry.by ? `User ID ${entry.by} · ` : ''}setting: ${entry.path}`,
+    };
   }
 
   ctx.settings?.onChange?.(record);

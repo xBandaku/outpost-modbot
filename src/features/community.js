@@ -306,7 +306,7 @@ export function setupCommunity(ctx, { now: clock = () => Date.now() } = {}) {
         if (!role) return message.reply(`I can't find a role called **${text || '?'}**. Create it first, then try again.`);
         next = [...rewards.filter((r) => r.level !== level), { level, role: role.name }].sort((a, b) => a.level - b.level);
       }
-      ctx.settings.set(guild.id, 'leveling.rewards', next, { by: message.author?.id, source: '!levelreward' });
+      ctx.settings.set(guild.id, 'leveling.rewards', next, { by: message.author?.id, channelId: message.channelId, source: '!levelreward' });
       rewards.splice(0, rewards.length, ...next);
       await message.reply({ embeds: [ctx.card({ kind: 'create', title: '⬆️ Level rewards updated', summary: list(), footer: 'Members get a reward the next time they level up to or past it.' })] });
     },

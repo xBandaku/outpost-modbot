@@ -553,7 +553,7 @@ export function setupModeration(ctx) {
       if (parsed.step.action === 'none') delete ladder[parsed.count];
       else ladder[parsed.count] = parsed.step;
       if (!ctx.settings) return message.reply('Per-server settings are not available.');
-      ctx.settings.set(guild.id, 'warnings.punishments', ladder, { by: message.author?.id, source: '!punishment' });
+      ctx.settings.set(guild.id, 'warnings.punishments', ladder, { by: message.author?.id, channelId: message.channelId, source: '!punishment' });
       await message.reply(`✅ Updated. **Punishments in ${guild.name}:**\n${describeLadder(ladder).join('\n')}\n\nWarnings older than ${config.warnings.expireDays || '∞'} days don't count.`);
     },
   });

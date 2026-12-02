@@ -89,18 +89,18 @@ export function setupAiChat(ctx, { provider: injected, env = process.env } = {})
       const sub = args[0]?.toLowerCase() ?? 'status';
       if (sub === 'on') {
         if (!ready()) return message.reply('AI chat needs an API key first: put `AI_CHAT_API_KEY=...` in the bot\'s `.env` and restart. With Anthropic or OpenAI every reply costs a little money (capped by `aiChat.maxRepliesPerDay`).');
-        ctx.settings.set(guild.id, 'aiChat.enabled', true, { by: message.author?.id, source: '!aichat' });
+        ctx.settings.set(guild.id, 'aiChat.enabled', true, { by: message.author?.id, channelId: message.channelId, source: '!aichat' });
         return message.reply(`🤖 AI chat is **on**. I answer when mentioned${opts.channels.length ? ` and in ${opts.channels.map((c) => (/^\d+$/.test(c) ? `<#${c}>` : `#${c}`)).join(', ')}` : ''}. Cooldown ${opts.cooldownSeconds}s per person, up to ${opts.maxRepliesPerDay} replies a day.`);
       }
       if (sub === 'off') {
-        ctx.settings.set(guild.id, 'aiChat.enabled', false, { by: message.author?.id, source: '!aichat' });
+        ctx.settings.set(guild.id, 'aiChat.enabled', false, { by: message.author?.id, channelId: message.channelId, source: '!aichat' });
         return message.reply('🤖 AI chat is **off**.');
       }
       if (sub === 'channels') {
         const ids = args.slice(1).map((a) => a.match(/^<#(\d+)>$/)?.[1]).filter(Boolean);
         if (args.length > 1 && !ids.length && args[1]?.toLowerCase() !== 'none') return message.reply(`Usage: \`${config.prefix}aichat channels #chat #ask-the-bot\` or \`${config.prefix}aichat channels none\``);
         if (ids.some((id) => !guild.channels.get?.(id))) return message.reply("One of those channels isn't in this server.");
-        ctx.settings.set(guild.id, 'aiChat.channels', ids, { by: message.author?.id, source: '!aichat' });
+        ctx.settings.set(guild.id, 'aiChat.channels', ids, { by: message.author?.id, channelId: message.channelId, source: '!aichat' });
         return message.reply(ids.length ? `🤖 I'll also answer every message in ${ids.map((i) => `<#${i}>`).join(', ')} (when AI chat is on).` : '🤖 No AI channels; I only answer when mentioned.');
       }
       const used = daily.get(guild.id)?.day === new Date().toISOString().slice(0, 10) ? daily.get(guild.id).used : 0;

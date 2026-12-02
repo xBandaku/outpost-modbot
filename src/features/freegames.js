@@ -243,7 +243,7 @@ export function setupFreeGames(ctx, { fetchFn } = {}) {
         }
         const bad = picked.filter((s) => s !== 'all' && !valid.includes(s));
         if (bad.length) return message.reply(`Unknown store: ${bad.join(', ')}. Choose from ${valid.join(', ')} or all.`);
-        ctx.settings.set(guild.id, 'freeGames.stores', picked, { by: message.author?.id, source: '!freegames' });
+        ctx.settings.set(guild.id, 'freeGames.stores', picked, { by: message.author?.id, channelId: message.channelId, source: '!freegames' });
         return message.reply(`Free game alerts now cover: **${picked.join(', ')}**.`);
       }
       if (sub === 'roles') {

@@ -35,12 +35,12 @@ export function setupServerSettings(ctx) {
       }
       const raw = args.slice(1).join(' ');
       if (/^(reset|default)$/i.test(raw.trim())) {
-        ctx.settings.reset(guild.id, def.path, { by: message.author?.id, source: '!set' });
+        ctx.settings.reset(guild.id, def.path, { by: message.author?.id, channelId: message.channelId, source: '!set' });
         return message.reply(`↩️ \`${name}\` is back to the default: **${show(getPath(ctx.settings.for(guild.id), def.path))}**.`);
       }
       const parsed = parseSetting(def, raw, guild);
       if (parsed.error) return message.reply(`${parsed.error} (\`${name}\` is a ${def.type === 'roles' ? 'list of roles' : def.type})`);
-      ctx.settings.set(guild.id, def.path, parsed.value, { by: message.author?.id, source: '!set' });
+      ctx.settings.set(guild.id, def.path, parsed.value, { by: message.author?.id, channelId: message.channelId, source: '!set' });
       const after = await ctx.selfCheck?.(guild).catch(() => []) ?? [];
       const warn = after.length ? `\n⚠️ The bot can't fully use this yet:\n${after.join('\n')}` : '';
       await message.reply(`✅ \`${name}\` is now **${show(parsed.value)}** for this server.${warn}`);
