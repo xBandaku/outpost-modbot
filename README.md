@@ -161,6 +161,7 @@ Mistyped commands get a "did you mean".
 | `!warn` `!warnings` `!clearwarns` `!pardon @user [n]` | Time out members | Warnings. A warning stops counting after 30 days (`!set warnexpiry 90`, `0` = never) |
 | `!timeout @user 10m` `!untimeout` | Time out members | Timeouts (max 28 days) |
 | `!mute @user [10m]` `!unmute` | Manage roles | The Muted role, optional duration |
+| `!temprole @user <role> <2h>` `!temprole remove @user <role>` `!temproles` | Manage roles | Give any role for a while; it's taken back on time, even after a restart |
 | `!kick` `!softban` | Kick / Ban members | Softban = kick and delete their last day of messages |
 | `!ban @user [7d] reason` `!unban` `!tempbans` | Ban members | Permanent or timed bans; timed bans lift themselves even after a restart |
 | `!history` `!case 12` `!note @user text` `!reason 12 text` | Time out members | Case records and staff-only notes |
@@ -181,6 +182,10 @@ A moderator can't act on anyone whose highest role is equal to or above their ow
 | Command | Needs | What it does |
 |---|---|---|
 | `!report reason` (as a reply) / `!report @user reason` | everyone | Private report to staff, with the person's recent messages attached |
+| `!suggest <idea>` | everyone | A numbered suggestion card in #suggestions with 👍 / 👎 voting |
+| `!suggestion approve\|deny\|consider\|done <n> [note]` | Manage messages | Answer a suggestion: the card shows the status, votes and note, and the author gets a DM |
+| `!tag <name>` `!tags` | everyone | Post a saved answer / list them |
+| `!tag add\|edit\|remove <name> [text]` | Manage messages | Manage saved answers (line breaks kept, @everyone can't ping) |
 | `!ticketpanel` `!close [reason]` | Manage messages | Ticket panel; close a ticket or modmail thread |
 | `!accept [note]` `!deny [reason]` | Ban members | Decide a ban appeal (inside its thread) |
 | `!sticky <text>` `!sticky remove` | Manage messages | A note kept at the bottom of the channel |

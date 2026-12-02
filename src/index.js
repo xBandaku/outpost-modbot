@@ -48,6 +48,9 @@ import { setupServerData } from './features/serverdata.js';
 import { setupVoice } from './features/voice.js';
 import { setupDebug } from './features/debug.js';
 import { setupWhois } from './features/whois.js';
+import { setupSuggestions } from './features/suggestions.js';
+import { setupTags } from './features/tags.js';
+import { setupTempRoles } from './features/temprole.js';
 import { setupDeployNotice } from './features/deploynotice.js';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -117,6 +120,9 @@ setupLfg(ctx); // !lfg posts in the looking-for-group forum
 setupServerStatus(ctx); // self-updating game server status panel
 try { setupDashboard(ctx); } catch (err) { console.warn(`[dashboard] not started: ${err.message}`); } // web dashboard (OAuth2 sign-in with Outpost)
 setupCommunity(ctx); // birthdays, counting channel, !stars, !levelreward
+setupSuggestions(ctx); // !suggest + staff decisions
+setupTags(ctx); // !tag saved answers
+setupTempRoles(ctx); // !temprole, removed on time even after restarts
 setupWhois(ctx); // !whois member record card
 setupDeployNotice(ctx); // "updated to abc1234" after each deploy
 setupDebug(ctx); // !debug owner testing tools

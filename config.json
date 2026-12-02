@@ -90,7 +90,11 @@
       "counting",
       "sticky",
       "debug",
-      "whois"
+      "whois",
+      "tag",
+      "tags",
+      "temproles",
+      "suggestion"
     ]
   },
   "verification": {

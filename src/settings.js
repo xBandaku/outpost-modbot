@@ -166,6 +166,8 @@ export const SETTABLE = {
   logmoderation: { path: 'logging.routes.moderation', type: 'channel', about: 'log: kicks, bans and unbans done outside the bot' },
   logbot: { path: 'logging.routes.bot', type: 'channel', about: 'log: bot updates, GitHub status, crashes and setup notices' },
   logvoice: { path: 'logging.routes.voice', type: 'channel', about: 'log: voice joins, leaves, moves and disconnects' },
+  suggestions: { path: 'suggestions.enabled', type: 'bool', about: '!suggest suggestions with voting' },
+  suggestionschannel: { path: 'suggestions.channel', type: 'channel', about: 'where !suggest posts' },
   birthdays: { path: 'birthdays.enabled', type: 'bool', about: 'birthday shout-outs (!birthday)' },
   birthdaychannel: { path: 'birthdays.channel', type: 'channel', about: 'where birthday shout-outs go (default: #general or #hangout)' },
   birthdayrole: { path: 'birthdays.role', type: 'role', about: 'role given for 24 hours on someone\'s birthday' },

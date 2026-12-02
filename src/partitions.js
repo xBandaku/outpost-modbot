@@ -35,6 +35,9 @@ export const PARTITIONS = {
     { path: 'birthdays', kind: 'key' }, { path: 'announced', kind: 'key' }, { path: 'counting', kind: 'key' },
     { path: 'stars', kind: 'key' }, { path: 'roles', kind: 'field' }, { path: 'sticky', kind: 'key' },
   ],
+  'suggestions.json': [{ path: 'next', kind: 'key' }, { path: 'items', kind: 'prefix' }],
+  'tags.json': [{ path: 'guilds', kind: 'key' }],
+  'temproles.json': [{ path: 'items', kind: 'field' }],
   'voice.json': [{ path: 'rooms', kind: 'key' }, { path: 'statChannels', kind: 'key' }],
 };
 
