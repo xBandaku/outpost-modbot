@@ -36,12 +36,37 @@ const ACTIONS = {
   62: ['😀', 'Emoji deleted', 'delete', '{actor} deleted the emoji {emoji}.'],
   74: ['📌', 'Message pinned', 'update', '{actor} pinned a message in {channel}.'],
   75: ['📌', 'Message unpinned', 'update', '{actor} unpinned a message in {channel}.'],
+  90: ['🏷️', 'Sticker added', 'create', '{actor} added a sticker.'],
+  91: ['🏷️', 'Sticker edited', 'update', '{actor} edited a sticker.'],
+  92: ['🏷️', 'Sticker deleted', 'delete', '{actor} deleted a sticker.'],
+  110: ['🧵', 'Thread created', 'create', '{actor} created the thread {target}.'],
+  111: ['🧵', 'Thread edited', 'update', '{actor} edited the thread {target}.'],
+  112: ['🧵', 'Thread deleted', 'delete', '{actor} deleted a thread.'],
 };
+
+/**
+ * Which log category each activity-log action belongs to (the channel comes from logging.routes).
+ * Modeled on Sapphire's log types; Outpost has no stage, soundboard, scheduled events or AutoMod rules.
+ */
+export const LOG_CATEGORIES = {
+  1: 'server', 21: 'server', 24: 'members', 25: 'members',
+  10: 'channels', 11: 'channels', 12: 'channels', 13: 'channels', 14: 'channels', 15: 'channels', 74: 'channels', 75: 'channels',
+  110: 'threads', 111: 'threads', 112: 'threads',
+  20: 'moderation', 22: 'moderation', 23: 'moderation',
+  26: 'voice', 27: 'voice',
+  28: 'applications',
+  30: 'roles', 31: 'roles', 32: 'roles',
+  40: 'invites', 41: 'invites', 42: 'invites',
+  50: 'webhooks', 51: 'webhooks', 52: 'webhooks',
+  60: 'emojis', 61: 'emojis', 62: 'emojis', 90: 'emojis', 91: 'emojis', 92: 'emojis',
+};
+/** Categories that fall back to another one when they have no channel of their own. */
+export const LOG_FALLBACK = { threads: 'channels', webhooks: 'channels', roles: 'server', members: 'server' };
 
 // Message deletes are logged by the message logger instead, with the message text.
 export const SKIPPED_ACTIONS = new Set([72, 73]);
 const OVERWRITE_ACTIONS = new Set([13, 14, 15]);
-const CHANNEL_TARGET = new Set([10, 11]);
+const CHANNEL_TARGET = new Set([10, 11, 110, 111]);
 const ROLE_TARGET = new Set([30, 31]);
 const USER_TARGET = new Set([20, 22, 23, 24, 25, 26, 27, 28]);
 
@@ -91,5 +116,5 @@ export function describeAuditEntry(entry, flags = {}, links = {}) {
   const skip = new Set(entry.actionType >= 60 && entry.actionType <= 62 ? ['name', 'animated'] : entry.actionType >= 40 && entry.actionType <= 42 ? ['channel_id'] : []);
   const details = formatChanges((entry.changes ?? []).filter((c) => !skip.has(c.key)), flags, mode, { ...links, targetId: entry.targetId });
   if (entry.reason) details.push(`📝 **Reason:** ${entry.reason}`);
-  return { kind, title: `${icon} ${title}`, summary, details, actorId: entry.userId ?? null, targetId: entry.targetId ?? null };
+  return { kind, title: `${icon} ${title}`, summary, details, actorId: entry.userId ?? null, targetId: entry.targetId ?? null, category: LOG_CATEGORIES[entry.actionType] ?? 'server' };
 }

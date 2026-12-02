@@ -128,7 +128,7 @@ export function setupMembers(ctx) {
     ]);
 
     const avatar = member.user.displayAvatarURL?.({ size: 128 });
-    await ctx.log(guild, config.channels.modLog, ctx.card({
+    await ctx.log(guild, ctx.logRouted?.(guild, 'members', config.channels.modLog) ?? config.channels.modLog, ctx.card({
       kind: isNew ? 'update' : 'create', title: '📥 Member joined', author: member.user, thumbnail: avatar,
       summary: `<@${member.id}> joined the server. They're member **#${guild.memberCount ?? '?'}**.`,
       details: [
@@ -186,7 +186,7 @@ export function setupMembers(ctx) {
     await new Promise((r) => setTimeout(r, 2000)); // let the ban/kick events arrive first
     const removed = ctx.removals.take(member.id) || (await auditSaysRemoved(member.guild, member.id));
 
-    await ctx.log(member.guild, config.channels.modLog, ctx.card({
+    await ctx.log(member.guild, ctx.logRouted?.(member.guild, 'members', config.channels.modLog) ?? config.channels.modLog, ctx.card({
       kind: removed ? 'delete' : 'message', title: removed ? '📤 Member removed' : '📤 Member left', author: member.user,
       summary: removed
         ? `**${member.user.username}** was kicked or banned. No goodbye was posted.`

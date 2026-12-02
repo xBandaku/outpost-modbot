@@ -1,6 +1,6 @@
 // Server logging: message edits/deletes, server changes from the live activity log, and voice activity.
 import { Events, PermissionFlags } from '@fluxerjs/core';
-import { describeAuditEntry } from '../auditlog.js';
+import { describeAuditEntry, LOG_FALLBACK } from '../auditlog.js';
 import { quote } from '../logstyle.js';
 
 export function setupLogging(ctx) {
@@ -15,6 +15,9 @@ export function setupLogging(ctx) {
     const name = config.logging?.messageChannel;
     return name && ctx.findChannel(guild, name) ? name : mainChannel();
   };
+  /** A log category's channel (logging.routes), then its fallback category's, then `fallback`. */
+  const routed = (guild, category, fallback) => ctx.logTo(guild, category, LOG_FALLBACK[category] ? ctx.logTo(guild, LOG_FALLBACK[category], fallback) : fallback);
+  ctx.logRouted = routed;
   const ignored = (guild, channelId) => {
     const name = guild.channels.get(channelId)?.name;
     return !!name && (config.logging?.ignoreChannels ?? []).includes(name);
@@ -28,7 +31,7 @@ export function setupLogging(ctx) {
       if (!oldMessage || oldMessage.content === newMessage.content) return; // unknown before-text, or only an embed loaded
       const guild = newMessage.guild ?? (await newMessage.resolveGuild().catch(() => null));
       if (!guild || ignored(guild, newMessage.channelId)) return;
-      const logMsg = await ctx.log(guild, chatChannel(guild), ctx.card({
+      const logMsg = await ctx.log(guild, routed(guild, 'messages', chatChannel(guild)), ctx.card({
         kind: 'message', title: '✏️ Message edited', author: newMessage.author,
         summary: `<@${newMessage.author.id}> edited a message in <#${newMessage.channelId}>. ${ctx.jumpLink(guild.id, newMessage.channelId, newMessage.id)}`,
         details: [`**Before**\n${quote(oldMessage.content, 700)}`, `**After**\n${quote(newMessage.content, 700)}`],
@@ -43,7 +46,7 @@ export function setupLogging(ctx) {
       const guild = client.guilds.get(message.guildId);
       if (!guild || ignored(guild, message.channelId)) return;
       const who = message.author ? `<@${message.author.id}>` : 'Someone';
-      await ctx.log(guild, chatChannel(guild), ctx.card({
+      await ctx.log(guild, routed(guild, 'messages', chatChannel(guild)), ctx.card({
         kind: 'delete', title: '🗑️ Message deleted', author: message.author,
         summary: `${who}'s message in <#${message.channelId}> was deleted.`,
         details: [message.content != null ? quote(message.content) : '> *Text unknown: it was sent before the bot last started.*'],
@@ -55,7 +58,7 @@ export function setupLogging(ctx) {
       if (!guildId || ctx.purging === channelId) return; // !purge already logs itself
       const guild = client.guilds.get(guildId);
       if (guild && !ignored(guild, channelId)) {
-        await ctx.log(guild, chatChannel(guild), ctx.card({
+        await ctx.log(guild, routed(guild, 'messages', chatChannel(guild)), ctx.card({
           kind: 'delete', title: '🗑️ Messages bulk-deleted', summary: `**${ids.length}** messages were deleted in <#${channelId}>.`,
         }));
       }
@@ -71,7 +74,7 @@ export function setupLogging(ctx) {
       if (!d) return;
       const guild = client.guilds.get(entry.guildId);
       if (!guild) return;
-      await ctx.log(guild, mainChannel(), ctx.card({
+      await ctx.log(guild, routed(guild, d.category, mainChannel()), ctx.card({
         kind: d.kind, title: d.title, author: await ctx.resolveUser(guild, d.actorId),
         summary: d.summary, details: d.details,
       }));
@@ -93,12 +96,14 @@ export function setupLogging(ctx) {
 
       const guild = client.guilds.get(guildId);
       if (!guild) return;
+      return ctx.withGuild(guild, async () => {
       const user = `<@${state.user_id}>`;
       const [title, summary, kind] =
         !before ? ['🔊 Joined voice', `${user} joined <#${after}>.`, 'info']
           : !after ? ['🔇 Left voice', `${user} left <#${before}>.`, 'message']
             : ['🔀 Switched voice channel', `${user} moved from <#${before}> to <#${after}>.`, 'info'];
-      await ctx.log(guild, chatChannel(guild), ctx.card({ kind, title, summary, author: await ctx.resolveUser(guild, state.user_id) }));
+      await ctx.log(guild, routed(guild, 'voice', chatChannel(guild)), ctx.card({ kind, title, summary, author: await ctx.resolveUser(guild, state.user_id) }));
+      });
     });
   }
 }

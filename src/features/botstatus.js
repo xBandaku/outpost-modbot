@@ -23,6 +23,9 @@ export function setupGaps(ctx, guild, env = process.env) {
   if (config.lfg?.enabled && !has(config.lfg.channel ?? 'looking-for-group')) gaps.push(`👥 **LFG** is on but there's no #${config.lfg.channel ?? 'looking-for-group'} channel (\`${config.prefix}set lfg off\` to turn it off).`);
   if (config.counting?.enabled && !has(config.counting.channel ?? 'counting')) gaps.push(`🔢 **Counting** is on but there's no #${config.counting.channel ?? 'counting'} channel.`);
   if (config.birthdays?.enabled && !has(config.birthdays.channel ?? 'general')) gaps.push(`🎂 **Birthdays** are on but there's no #${config.birthdays.channel ?? 'general'} channel (\`${config.prefix}set birthdaychannel #channel\`).`);
+  for (const [category, name] of Object.entries(config.logging?.routes ?? {})) {
+    if (name && !has(name)) gaps.push(`🗂️ **${category} logs** are set to #${name}, but there's no such channel (\`${config.prefix}set log${category === 'applications' ? 'apps' : category} #channel\`).`);
+  }
   for (const r of config.leveling?.enabled ? config.leveling.rewards ?? [] : []) {
     if (!ctx.findRole(guild, r.role)) gaps.push(`⬆️ **Level reward** at level ${r.level}: there's no role called **${r.role}**.`);
   }

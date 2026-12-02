@@ -132,6 +132,16 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
     },
 
     /** Posts an embed to a channel by name. `content` can carry a role ping. */
+    /**
+     * Which channel a kind of log goes to: logging.routes.<category> when that channel exists in this
+     * server, else `fallback`. Categories: applications, channels, emojis, invites, members, messages,
+     * moderation, roles, server, voice, webhooks, threads. See LOG_CATEGORIES in auditlog.js.
+     */
+    logTo(guild, category, fallback) {
+      const name = config.logging?.routes?.[category];
+      return name && ctx.findChannel(guild, name) ? name : fallback;
+    },
+
     async log(guild, channelName, embed, content) {
       const channel = ctx.findChannel(guild, channelName);
       if (!channel) return console.warn(`[log] #${channelName} not found in ${guild.name}`);

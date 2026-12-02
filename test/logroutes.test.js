@@ -1,0 +1,28 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createContext } from '../src/context.js';
+import { describeAuditEntry, LOG_CATEGORIES, LOG_FALLBACK } from '../src/auditlog.js';
+
+test('every activity-log action has a category; stickers and threads are described', () => {
+  for (const [action, cat] of Object.entries(LOG_CATEGORIES)) assert.ok(cat, `action ${action}`);
+  assert.equal(describeAuditEntry({ actionType: 90, userId: 'u', guildId: 'g' }).category, 'emojis');
+  assert.match(describeAuditEntry({ actionType: 110, userId: 'u', guildId: 'g', targetId: 't' }).summary, /created the thread <#t>/);
+  assert.equal(describeAuditEntry({ actionType: 22, userId: 'u', guildId: 'g', targetId: 't' }).category, 'moderation');
+  assert.equal(describeAuditEntry({ actionType: 999, guildId: 'g' }).category, 'server', 'unknown actions go to server');
+});
+
+test('logTo: a category goes to its channel when it exists, else the fallback chain, else the default', () => {
+  const channels = [{ id: '1', name: 'Channels Log' }, { id: '2', name: 'Server Events Logs' }];
+  const guild = { channels: { find: (fn) => channels.find(fn) } };
+  const config = { logging: { routes: { channels: 'channels log', members: 'Server Events Logs', emojis: 'gone' } }, channels: {} };
+  const ctx = createContext({ client: { on() {} }, config, dataDir: mkdtempSync(join(tmpdir(), 'modbot-lr-')) });
+  const routed = (cat, fallback) => ctx.logTo(guild, cat, LOG_FALLBACK[cat] ? ctx.logTo(guild, LOG_FALLBACK[cat], fallback) : fallback);
+  assert.equal(routed('channels', 'logs'), 'channels log', 'names match regardless of case');
+  assert.equal(routed('threads', 'logs'), 'channels log', 'threads fall back to the channels log');
+  assert.equal(routed('members', 'logs'), 'Server Events Logs');
+  assert.equal(routed('emojis', 'logs'), 'logs', 'a missing channel falls back to the default');
+  assert.equal(routed('voice', 'logs'), 'logs');
+});
