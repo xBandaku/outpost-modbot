@@ -1,5 +1,8 @@
 // Shared helpers every feature uses: lookups, logging, permission checks, and the command registry.
-import { EmbedBuilder, PermissionFlags } from '@fluxerjs/core';
+import { EmbedBuilder, PermissionFlags, ChannelType } from '@fluxerjs/core';
+
+/** Channel types that can't hold messages (voice, stage, category); names are never resolved to these. */
+export const NOT_POSTABLE = new Set([ChannelType.GuildVoice, ChannelType.GuildCategory, 13 /* stage */]);
 import { parseInvocation } from './commands.js';
 import { KIND_COLORS } from './logstyle.js';
 
@@ -46,7 +49,16 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
     onShutdown(fn) { ctx.shutdownHooks.push(fn); },
 
     findRole: (guild, name) => guild.roles.find((r) => r.name.toLowerCase() === name.toLowerCase()),
-    findChannel: (guild, name) => guild.channels.find((c) => c.name?.toLowerCase() === name.toLowerCase()),
+    /**
+     * A channel the bot can post in, by name (ignoring case). Voice and stage channels and categories
+     * are skipped: a voice channel called "General" used to win over a missing #general, so posts
+     * meant for #general went to a voice channel and failed.
+     */
+    findChannel: (guild, name) => {
+      const wanted = String(name ?? '').toLowerCase();
+      if (!wanted) return undefined;
+      return guild.channels.find((c) => c.name?.toLowerCase() === wanted && !NOT_POSTABLE.has(c.type));
+    },
 
     highestPosition(member) {
       return Math.max(0, ...[...member.roles.cache.values()].map((r) => r.position));

@@ -40,3 +40,14 @@ test('message logging skips every log channel the bot uses, whatever it is calle
   assert.equal(ctx.logIgnored(guild, '2'), true, 'a routed log channel');
   assert.equal(ctx.logIgnored(guild, '3'), false, 'normal chat is still logged');
 });
+
+test('channel names never resolve to a voice channel or category with the same name', async () => {
+  const { parseSetting } = await import('../src/settings.js');
+  const list = [{ id: '1', name: 'General', type: 2 }, { id: '2', name: 'Logs', type: 4 }, { id: '3', name: 'logs', type: 0 }];
+  const guild = { channels: { find: (fn) => list.find(fn), get: (id) => list.find((c) => c.id === id) } };
+  const ctx = createContext({ client: { on() {} }, config: { channels: {} }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-lr-')) });
+  assert.equal(ctx.findChannel(guild, 'general'), undefined, 'the voice channel "General" is not a #general');
+  assert.equal(ctx.findChannel(guild, 'Logs').id, '3', 'the text channel, not the category');
+  assert.match(parseSetting({ type: 'channel' }, 'General', guild).error, /No channel/);
+  assert.deepEqual(parseSetting({ type: 'channel' }, 'logs', guild), { value: 'logs' });
+});

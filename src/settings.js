@@ -221,7 +221,8 @@ export function parseSetting(def, raw, guild) {
     }
     case 'channel': {
       const id = /^<#(\d+)>$/.exec(text)?.[1] ?? (/^\d{5,}$/.test(text) ? text : null);
-      const ch = id ? guild.channels.get(id) : guild.channels.find((c) => c.name?.toLowerCase() === text.replace(/^#/, '').toLowerCase());
+      // By name, only channels that hold messages: "General" must not pick the voice channel of that name.
+      const ch = id ? guild.channels.get(id) : guild.channels.find((c) => c.name?.toLowerCase() === text.replace(/^#/, '').toLowerCase() && ![2, 4, 13].includes(c.type));
       return ch ? { value: ch.name } : { error: `No channel ${text}.` };
     }
     case 'choice': {

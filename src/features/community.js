@@ -165,7 +165,12 @@ export function setupCommunity(ctx, { now: clock = () => Date.now() } = {}) {
     const state = (store.data.counting[guild.id] ??= { count: 0, lastUserId: null, best: 0 });
     const verdict = checkCount(message.content, state, message.author.id);
     if (!verdict.ok) {
-      await message.delete?.().catch(() => {});
+      const deleted = await message.delete?.().then(() => true).catch(() => false);
+      if (!deleted) {
+        // No Manage Messages here: mark it instead of posting a note for every wrong number.
+        await message.react?.('❌').catch(() => {});
+        return true;
+      }
       const note = await client.channels.send(message.channelId, `❌ <@${message.author.id}> ${verdict.why}.`).catch(() => null);
       ctx.autoDelete?.(note, 6);
       return true;
