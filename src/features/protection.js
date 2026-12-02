@@ -13,9 +13,20 @@ export function setupProtection(ctx) {
   const hp = ctx.live(() => config.honeypot ?? {}); // per server
 
   ctx.command({
-    name: 'honeypot', category: 'Setup', perm: P.ManageGuild, usage: 'honeypot',
-    description: 'post the "do not post here" warning in this channel',
-    run: async ({ message }) => {
+    name: 'honeypot', category: 'Setup', perm: P.ManageGuild, usage: 'honeypot [test]',
+    description: 'post the "do not post here" warning in this channel (`test` shows what would happen, without doing it)',
+    run: async ({ message, guild, args }) => {
+      if ((args?.[0] ?? '').toLowerCase() === 'test') {
+        // Dry run: say what would happen, change nothing, ban nobody.
+        const trap = hp.channel ? ctx.findChannel(guild, hp.channel) : null;
+        const verb = { timeout: 'timed out', kick: 'kicked' }[hp.action] ?? 'banned';
+        return message.reply([
+          `🧪 **Honeypot test** (nothing was done)`,
+          `Status: ${hp.enabled ? '✅ on' : '❌ off: nobody is actioned until it is turned on'}`,
+          `Trap channel: ${trap ? `<#${trap.id}>` : `❌ ${hp.channel ? `${ctx.channelLabel(guild, hp.channel)} doesn't exist` : 'not set'} (\`${config.prefix}set honeypotchannel #channel\`)`}`,
+          `A non-staff member who posts there would be **${verb}**. Bots, staff and exempt roles are left alone.`,
+        ].join('\n'));
+      }
       await client.channels.send(message.channelId, { embeds: [ctx.card({
         kind: 'danger', title: '🚫 Do not post in this channel',
         summary: `This channel is a trap for spam bots. **Anyone who sends a message here is automatically ${hp.action === 'timeout' ? 'timed out' : hp.action === 'kick' ? 'kicked' : 'banned'}.**`,

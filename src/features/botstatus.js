@@ -7,6 +7,8 @@ import { join } from 'node:path';
 import { Events } from '@fluxerjs/core';
 import { JsonFile } from '../jsonfile.js';
 import { formatRemaining } from '../automod.js';
+import { scanChannelSettings } from './channelcheck.js';
+import { SETTABLE } from '../settings.js';
 
 /** What's switched on but can't work yet, for the current server's settings. */
 export function setupGaps(ctx, guild, env = process.env) {
@@ -26,6 +28,11 @@ export function setupGaps(ctx, guild, env = process.env) {
   for (const [category, name] of Object.entries(config.logging?.routes ?? {})) {
     if (name && !has(name)) gaps.push(`🗂️ **${category} logs** are set to ${ctx.channelLabel(guild, name)}, but there's no such channel (\`${config.prefix}set log${category === 'applications' ? 'apps' : category} #channel\`).`);
   }
+  // Stale IDs and names shared by several channels. Settings with their own check above are skipped so nothing is listed twice.
+  const covered = /^(freeGames|starboard|lfg|counting|birthdays)\.channel$|^logging\.routes\./;
+  const scan = scanChannelSettings(ctx, guild);
+  for (const s of scan.stale) if (!covered.test(SETTABLE[s.key].path)) gaps.push(`🗑️ \`${s.key}\` points at a channel that was deleted (\`${config.prefix}set ${s.key} #channel\`).`);
+  for (const a of scan.ambiguous) if (!covered.test(SETTABLE[a.key].path)) gaps.push(`⚠️ \`${a.key}\` is set to the name "${a.value}", which ${a.count} channels share. Pick one with \`${config.prefix}set ${a.key} #channel\` (or \`${config.prefix}fixchannels\`).`);
   for (const r of config.leveling?.enabled ? config.leveling.rewards ?? [] : []) {
     if (!ctx.findRole(guild, r.role)) gaps.push(`⬆️ **Level reward** at level ${r.level}: there's no role called **${r.role}**.`);
   }
