@@ -77,10 +77,22 @@ export function setupTools(ctx, { configPath }) {
   ctx.publicChannels = publicChannels;
 
   ctx.command({
-    name: 'lockdown', category: 'Moderation', perm: P.ManageRoles, usage: 'lockdown [#channel | all] [reason]',
+    name: 'lockdown', category: 'Moderation', perm: P.ManageRoles, usage: 'lockdown [#channel | all | test] [reason]',
     description: 'stop members talking in a channel, or in every public channel with `all` (staff can still talk)',
     run: async ({ message, guild, moderator, args }) => {
-      if ((args[0] ?? '').toLowerCase() === 'all') {
+      const first = (args[0] ?? '').toLowerCase();
+      const second = (args[1] ?? '').toLowerCase();
+      if (first === 'test' || first === 'preview' || (first === 'all' && (second === 'test' || second === 'preview'))) {
+        // Dry run: which channels `lockdown all` would lock and which log channels it protects. Nothing is changed.
+        const targets = publicChannels(guild);
+        const shown = targets.slice(0, 40).map((c) => `<#${c.id}>`).join(' ');
+        const logRefs = [config.channels?.modLog, config.channels?.automodLog, config.logging?.channel, config.logging?.messageChannel, ...Object.values(config.logging?.routes ?? {})].filter(Boolean);
+        const kept = [...new Set(logRefs.map((r) => ctx.findChannel(guild, r)?.id).filter(Boolean))].map((id) => `<#${id}>`).join(' ');
+        return message.reply(`🧪 **Lockdown test** (nothing was locked)
+\`${config.prefix}lockdown all\` would lock **${targets.length}** channel${targets.length === 1 ? '' : 's'}: ${shown || '(none)'}${targets.length > 40 ? ` … and ${targets.length - 40} more` : ''}
+Left open for staff logs: ${kept || '(no log channels found)'}`.slice(0, 1900));
+      }
+      if (first === 'all') {
         const reason = args.slice(1).join(' ') || 'Server lockdown';
         const targets = publicChannels(guild);
         if (!targets.length) return message.reply('There are no public channels to lock (or they are all locked already).');

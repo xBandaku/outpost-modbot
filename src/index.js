@@ -12,6 +12,7 @@ import { setupFreeGames } from './features/freegames.js';
 import { setupRss } from './features/rss.js';
 import { setupAiChat } from './features/aichat.js';
 import { setupAutoSetup } from './features/autosetup.js';
+import { setupChannelCheck } from './features/channelcheck.js';
 import { setupSettingsAudit } from './features/settingsaudit.js';
 import { setupDigest } from './features/digest.js';
 import { setupLfg } from './features/lfg.js';
@@ -116,6 +117,7 @@ setupFreeGames(ctx); // free game alerts in #free-games
 setupRss(ctx); // !rss feeds
 setupAiChat(ctx); // AI chat replies (off by default, needs a key)
 setupAutoSetup(ctx); // !autosetup suggests settings, applies on ✅
+setupChannelCheck(ctx); // !fixchannels (names → IDs) and !ignored
 setupDigest(ctx); // weekly free games + feeds digest
 setupLfg(ctx); // !lfg posts in the looking-for-group forum
 setupServerStatus(ctx); // self-updating game server status panel
