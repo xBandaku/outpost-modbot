@@ -62,7 +62,9 @@ export function setupAutoSetup(ctx) {
       const plan = planAutoSetup(snapshotGuild(guild, me), (name) => getPath(current, SETTABLE[name]?.path ?? name));
       const card = autoSetupCard(guild, plan, config.prefix);
       if (!plan.changes.length) {
-        return message.reply({ embeds: [card] });
+        const r = await message.reply({ embeds: [card] });
+        await ctx.offerAutoDelete?.(guild, message.channelId, moderator.id);
+        return r;
       }
       const sent = await client.channels.send(message.channelId, { embeds: [card] });
       await sent.react(YES).catch(() => {});
@@ -72,6 +74,7 @@ export function setupAutoSetup(ctx) {
       }, TIMEOUT_MS);
       timer.unref?.();
       pending.set(sent.id, { guildId: guild.id, userId: moderator.id, changes: plan.changes, notes: plan.notes, channelId: message.channelId, timer });
+      await ctx.offerAutoDelete?.(guild, message.channelId, moderator.id);
       return sent;
     },
   });

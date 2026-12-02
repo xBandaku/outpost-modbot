@@ -48,6 +48,7 @@ import { setupServerData } from './features/serverdata.js';
 import { setupVoice } from './features/voice.js';
 import { setupDebug } from './features/debug.js';
 import { setupWhois } from './features/whois.js';
+import { setupAutoDeletePicker } from './features/autodelete.js';
 import { setupSuggestions } from './features/suggestions.js';
 import { setupTags } from './features/tags.js';
 import { setupTempRoles } from './features/temprole.js';
@@ -123,6 +124,7 @@ setupCommunity(ctx); // birthdays, counting channel, !stars, !levelreward
 setupSuggestions(ctx); // !suggest + staff decisions
 setupTags(ctx); // !tag saved answers
 setupTempRoles(ctx); // !temprole, removed on time even after restarts
+setupAutoDeletePicker(ctx); // "how long should bot replies stay?" after !setup / !autosetup
 setupWhois(ctx); // !whois member record card
 setupDeployNotice(ctx); // "updated to abc1234" after each deploy
 setupDebug(ctx); // !debug owner testing tools

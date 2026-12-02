@@ -102,6 +102,7 @@ export function setupWizard(ctx) {
         `\nNext: check \`${config.prefix}settings\`, and point anything at your own channels with \`${config.prefix}set\`.`,
       ].filter(Boolean);
       await message.reply(lines.join('\n').slice(0, 3900));
+      await ctx.offerAutoDelete?.(guild, message.channelId, message.author.id); // how long bot replies stay
     },
   });
 }
