@@ -114,7 +114,7 @@ test('editing settings: CSRF + origin checks, values validated, audit log record
   const ok = await w.req('/g/100/settings', { method: 'POST', form: { csrf, key: 'modlog', value: '12', op: 'save' } });
   assert.equal(ok.status, 303);
   assert.match(decodeURIComponent(ok.location), /\/g\/100\/settings\?ok=Saved: modlog → mod-log/);
-  assert.equal(w.ctx.settings.for('100').channels.modLog, 'mod-log');
+  assert.equal(w.ctx.settings.for('100').channels.modLog, '12');
   assert.equal(w.ctx.settings.for('200').channels.modLog, 'logs', 'other servers untouched');
   await w.req('/g/100/settings', { method: 'POST', form: { csrf, key: 'automod', value: 'off', op: 'save' } });
   assert.equal(w.ctx.settings.for('100').automod.enabled, false, 'unchecked switch = off');

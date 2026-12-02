@@ -31,7 +31,7 @@ export function setupSelfCheck(ctx) {
     const problems = [];
     for (const [name, needed] of requiredChannels(config)) {
       const ch = ctx.findChannel(guild, name);
-      if (!ch) { problems.push(`#${name}: channel not found`); continue; }
+      if (!ch) { problems.push(`${ctx.channelLabel(guild, name)}: channel not found`); continue; }
       // Not member.permissionsIn(): on Outpost it reported "can send" in channels where @everyone is denied
       // and the bot has no override (#polls refused the bot exactly that way). This calculation matched
       // what Outpost really enforced.

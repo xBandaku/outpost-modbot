@@ -54,7 +54,7 @@ export function setupLfg(ctx) {
       const wait = opts.cooldownMinutes * 60e3 - (Date.now() - (last.get(key) ?? 0));
       if (wait > 0 && !ctx.isExempt?.(moderator)) return message.reply(`You can post another LFG in ${Math.ceil(wait / 60e3)} min.`);
       const channel = ctx.findChannel(guild, opts.channel);
-      if (!channel) return message.reply(`There's no #${opts.channel} channel. Pick one with \`${config.prefix}set lfgchannel #channel\`.`);
+      if (!channel) return message.reply(`There's no ${ctx.channelLabel(guild, opts.channel)} channel. Pick one with \`${config.prefix}set lfgchannel #channel\`.`);
 
       // "!lfg once human 3 tonight": the game is everything before the first number (or the first word).
       const numAt = args.findIndex((a) => /^\d{1,2}$/.test(a));
@@ -83,7 +83,7 @@ export function setupLfg(ctx) {
           link = sent?.id ? ctx.messageUrl(guild.id, channel.id, sent.id) : null;
         }
       } catch (err) {
-        return message.reply(`Couldn't post in #${channel.name}: ${err.message}`);
+        return message.reply(`Couldn't post in <#${channel.id}>: ${err.message}`);
       }
       last.set(key, Date.now());
       ctx.stat?.('lfg');

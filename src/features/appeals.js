@@ -62,7 +62,7 @@ export function setupAppeals(ctx) {
 
   async function openAppeal(user, guild, ban, text) {
     const channel = ctx.findChannel(guild, cfg.channel);
-    if (!channel) throw new Error(`#${cfg.channel} not found`);
+    if (!channel) throw new Error(`${ctx.channelLabel(guild, cfg.channel)} not found`);
     const thread = await channel.threads.create({ name: `⚖️ ${safeName(user.username)}`, type: ChannelType.PublicThread, autoArchiveDuration: 10080 });
     const lastBan = (ctx.cases?.forUser(guild.id, user.id) ?? []).filter((c) => c.type === 'ban').at(-1);
     const role = ctx.findRole(guild, config.modmail?.pingRole ?? 'Moderator');

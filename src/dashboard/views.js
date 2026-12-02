@@ -32,11 +32,12 @@ ${guild ? html`<div class="layout"><nav class="side"><div class="gname">${guild.
 }
 
 export function settingRow({ key, def, value, custom, csrf, action, options = {} }) {
-  const missing = value && ((def.type === 'channel' && !(options.channels ?? []).some((c) => c.name.toLowerCase() === String(value).toLowerCase())) || (def.type === 'role' && !(options.roles ?? []).some((r) => r.name.toLowerCase() === String(value).toLowerCase())));
+  const isChan = (c, v) => c.id === String(v) || c.name.toLowerCase() === String(v).toLowerCase(); // a stored channel is an ID (older ones a name)
+  const missing = value && ((def.type === 'channel' && !(options.channels ?? []).some((c) => isChan(c, value))) || (def.type === 'role' && !(options.roles ?? []).some((r) => r.name.toLowerCase() === String(value).toLowerCase())));
   const control = (() => {
     switch (def.type) {
       case 'bool': return html`<label class="switch"><input type="hidden" name="value" value="off"><input type="checkbox" name="value" value="on" ${value ? 'checked' : ''}>${value ? 'ON' : 'OFF'}</label>`;
-      case 'channel': return html`<select name="value"><option value="">(not set)</option>${(options.channels ?? []).map((c) => html`<option value="${c.id}" ${String(value ?? '').toLowerCase() === c.name.toLowerCase() ? 'selected' : ''}>#${c.name}</option>`)}${value && !(options.channels ?? []).some((c) => c.name.toLowerCase() === String(value).toLowerCase()) ? html`<option value="" selected>#${value} (missing)</option>` : ''}</select>`;
+      case 'channel': return html`<select name="value"><option value="">(not set)</option>${(options.channels ?? []).map((c) => html`<option value="${c.id}" ${value && isChan(c, value) ? 'selected' : ''}>#${c.name}</option>`)}${value && !(options.channels ?? []).some((c) => isChan(c, value)) ? html`<option value="" selected>#${value} (missing)</option>` : ''}</select>`;
       case 'channels': return html`<select name="value" multiple>${(options.channels ?? []).map((c) => html`<option value="${c.id}" ${(value ?? []).some((v) => String(v).toLowerCase() === c.name.toLowerCase() || v === c.id) ? 'selected' : ''}>#${c.name}</option>`)}</select>`;
       case 'role': return html`<select name="value"><option value="">(not set)</option>${(options.roles ?? []).map((r) => html`<option value="${r.id}" ${String(value ?? '').toLowerCase() === r.name.toLowerCase() ? 'selected' : ''}>@${r.name}</option>`)}${value && !(options.roles ?? []).some((r) => r.name.toLowerCase() === String(value).toLowerCase()) ? html`<option value="" selected>@${value} (missing)</option>` : ''}</select>`;
       case 'roles': return html`<select name="value" multiple>${(options.roles ?? []).map((r) => html`<option value="${r.id}" ${(value ?? []).some((v) => String(v).toLowerCase() === r.name.toLowerCase()) ? 'selected' : ''}>@${r.name}</option>`)}</select>`;

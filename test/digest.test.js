@@ -45,5 +45,5 @@ test('empty weeks are skipped; turning it off stops it; !digest previews', async
   assert.equal(await off.ctx.digest.tick(SUNDAY_7PM), 0);
   const out = [];
   await off.ctx.commands.get('digest').run({ guild: off.guild, args: [], message: { reply: async (t) => out.push(t) } });
-  assert.match(out[0].content, /Preview\. It posts every \*\*Sunday after 18:00\*\* in #free-games \(currently off\)/);
+  assert.match(out[0].content, /Preview\. It posts every \*\*Sunday after 18:00\*\* in <#fg> \(currently off\)/);
 });

@@ -156,7 +156,7 @@ ${SECTIONS.map(([title, test]) => html`<div class="panel"><h2>${title}</h2>${row
 <div class="checks"><label><input type="checkbox" name="store" value="all" ${stores.includes('all') ? 'checked' : ''}> all</label>${Object.entries(STORES).filter(([k]) => k !== 'other').map(([k, n]) => html`<label><input type="checkbox" name="store" value="${k}" ${stores.includes(k) ? 'checked' : ''}> ${n}</label>`)}</div>
 <div class="actions"><button class="btn small">Save</button></div></form></div>
 <div class="cols"><div class="panel"><h2>Actions</h2><form method="post" action="/g/${guild.id}/freegames/check" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}"><button class="btn">⟳ Check stores now</button></form>
-<form method="post" action="/g/${guild.id}/freegames/rolemenu" class="inline-form mt16"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post the store ping-role menu in<select name="channel">${channelsOf(guild).map((c) => html`<option value="${c.id}" ${c.name === cfg.channel ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post menu</button></form></div>
+<form method="post" action="/g/${guild.id}/freegames/rolemenu" class="inline-form mt16"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post the store ping-role menu in<select name="channel">${channelsOf(guild).map((c) => html`<option value="${c.id}" ${c.id === cfg.channel || c.name === cfg.channel ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post menu</button></form></div>
 <div class="panel"><h2>Next on Epic</h2>${upcoming.length ? html`<table>${upcoming.map((u) => html`<tr><td><a href="${u.url}" target="_blank" rel="noopener noreferrer">${u.title}</a></td><td class="muted">${when(u.startsAt)}</td></tr>`)}</table>` : html`<p class="muted">Nothing announced yet.</p>`}</div></div>
 <div class="panel"><h2>Recently posted</h2>${hist.length ? html`<table><tr><th>Game</th><th>Store</th><th>Posted</th><th></th></tr>${hist.map((h) => html`<tr><td>${h.upcoming ? '🔜 ' : ''}<a href="${h.url}" target="_blank" rel="noopener noreferrer">${h.title}</a></td><td>${h.store}</td><td class="muted">${when(h.at)}</td><td>${h.messageId ? html`<a href="${ctx.messageUrl(guild.id, h.channelId, h.messageId)}" target="_blank" rel="noopener noreferrer">jump ↗</a>` : ''}</td></tr>`)}</table>` : html`<p class="muted">Nothing posted yet.</p>`}</div>`;
     },
@@ -186,7 +186,7 @@ ${SECTIONS.map(([title, test]) => html`<div class="panel"><h2>${title}</h2>${row
 <div class="cols"><div class="panel"><h2>Add a server</h2><form method="post" action="/g/${guild.id}/status/add" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}">
 <label>Name<input type="text" name="name" maxlength="60" required placeholder="ARK PvE"></label><label>Type<select name="type">${Object.keys(STATUS_TYPES).map((t) => html`<option value="${t}">${t}</option>`)}</select></label><label>Address<input type="text" name="address" required placeholder="host:port or URL"></label><button class="btn">Add</button></form>
 <p class="muted mt12">a2s = Steam query port (ARK, most Steam servers) · palworld = REST API port 8212, password in the bot's .env as PALWORLD_ADMIN_PASSWORD · tcp = port check · http = URL check (Dune: Awakening is hosted by Funcom, so only http/tcp checks work).</p></div>
-<div class="panel"><h2>Panel</h2><form method="post" action="/g/${guild.id}/status/panel" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post (or re-post) the panel in<select name="channel">${channelsOf(guild).map((c) => html`<option value="${c.id}" ${c.name === (o.channel ?? 'server-status') ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post panel</button></form></div></div>`;
+<div class="panel"><h2>Panel</h2><form method="post" action="/g/${guild.id}/status/panel" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post (or re-post) the panel in<select name="channel">${channelsOf(guild).map((c) => html`<option value="${c.id}" ${c.id === o.channel || c.name === (o.channel ?? 'server-status') ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post panel</button></form></div></div>`;
     },
 
     async ai({ guild, session }) {
@@ -255,7 +255,9 @@ ${SECTIONS.map(([title, test]) => html`<div class="panel"><h2>${title}</h2>${row
     if (key === 'prefix' && (r.value.length > 3 || /\s/.test(r.value))) throw new Error('the prefix must be 1-3 characters with no spaces');
     if (def.type === 'number' && (key === 'aicooldown' ? r.value < 5 : false)) throw new Error('cooldown must be at least 5 seconds');
     ctx.settings.set(guild.id, def.path, r.value, meta);
-    return `${key} → ${showValue(r.value)}`;
+    const shown = def.type === 'channel' ? ctx.findChannel(guild, r.value)?.name ?? r.value
+      : def.type === 'channels' ? r.value.map((v) => ctx.findChannel(guild, v)?.name ?? v).join(', ') : showValue(r.value);
+    return `${key} → ${def.type === 'channels' && !shown ? '(none)' : shown}`;
   }
 
   const actions = {

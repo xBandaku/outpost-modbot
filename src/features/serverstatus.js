@@ -183,7 +183,7 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
       if (sub === 'panel') {
         const id = args[1]?.match(/^<#(\d+)>$/)?.[1];
         const channel = id ? guild.channels.get?.(id) : ctx.findChannel(guild, opts.channel);
-        if (!channel) return message.reply(`There's no #${opts.channel} channel. Use \`${config.prefix}status panel #channel\`.`);
+        if (!channel) return message.reply(`There's no ${ctx.channelLabel(guild, opts.channel)} channel. Use \`${config.prefix}status panel #channel\`.`);
         await postPanel(guild, channel);
         return message.reply(`📡 Status panel posted in <#${channel.id}>. It updates itself every ${opts.intervalMinutes} min.`);
       }

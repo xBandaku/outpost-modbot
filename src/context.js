@@ -54,10 +54,22 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
      * are skipped: a voice channel called "General" used to win over a missing #general, so posts
      * meant for #general went to a voice channel and failed.
      */
-    findChannel: (guild, name) => {
-      const wanted = String(name ?? '').toLowerCase();
+    findChannel: (guild, ref) => {
+      const wanted = String(ref ?? '').trim().replace(/^<#(\d+)>$/, '$1').toLowerCase();
       if (!wanted) return undefined;
+      // A channel ID is exact: it survives renames and can't match the wrong channel. Settings store IDs now.
+      if (/^\d+$/.test(wanted)) {
+        const byId = guild.channels.get?.(wanted);
+        if (byId) return NOT_POSTABLE.has(byId.type) ? undefined : byId;
+      }
+      // Older settings hold a name: still matched, so existing servers keep working.
       return guild.channels.find((c) => c.name?.toLowerCase() === wanted && !NOT_POSTABLE.has(c.type));
+    },
+    /** How to show a stored channel setting (an ID or a name) in a message: a clickable mention if it resolves. */
+    channelLabel(guild, ref) {
+      const ch = guild && ctx.findChannel(guild, ref);
+      const text = String(ref ?? '').replace(/^#/, '');
+      return ch || /^\d{5,}$/.test(text) ? `<#${ch?.id ?? text}>` : `#${text}`;
     },
 
     highestPosition(member) {
@@ -156,11 +168,11 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
 
     async log(guild, channelName, embed, content) {
       const channel = ctx.findChannel(guild, channelName);
-      if (!channel) return console.warn(`[log] #${channelName} not found in ${guild.name}`);
+      if (!channel) return console.warn(`[log] channel ${channelName} not found in ${guild.name}`);
       try {
         return await client.channels.send(channel.id, { content, embeds: [embed.setTimestamp(new Date())] });
       } catch (err) {
-        console.warn(`[log] could not post in #${channelName}: ${err.message}`);
+        console.warn(`[log] could not post in #${channel.name} (${channel.id}): ${err.message}`);
         return null;
       }
     },
