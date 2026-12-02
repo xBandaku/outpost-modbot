@@ -76,7 +76,7 @@ export function setupHealth(ctx) {
     state.save();
     for (const g of ctx.guildList()) {
       const guild = await loaded(g);
-      await ctx.log(guild, config.channels.automodLog, ctx.card({
+      await ctx.log(guild, ctx.logTo(guild, 'bot', config.channels.automodLog), ctx.card({
         kind: 'danger', title: '⚠️ Bot restarted after a crash',
         summary: `Outpost Head Bot stopped unexpectedly${ago} and has restarted.`,
         details: [cause, 'Messages sent while it was down were not checked by automod or logged.', where].filter(Boolean),

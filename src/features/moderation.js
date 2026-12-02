@@ -88,6 +88,11 @@ export function setupModeration(ctx) {
   const MAX_TEMPBAN_MS = 365 * 864e5;
   const tempbans = new JsonFile(join(ctx.dataDir, 'tempbans.json'), {}); // "guildId:userId" -> unban time (ms)
   const unbanTimers = new Map();
+  /** For !whois: running mute (until ms, or null = until unmuted) and temp-ban end, if any. */
+  ctx.punishmentState = (guildId, userId) => {
+    const key = `${guildId}:${userId}`;
+    return { muted: key in mutes.data, mutedUntil: mutes.data[key] ?? null, tempbanUntil: tempbans.data[key] ?? null };
+  };
 
   function scheduleUnban(guild, userId, until) {
     const key = `${guild.id}:${userId}`;

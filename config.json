@@ -89,7 +89,8 @@
       "tempvoice",
       "counting",
       "sticky",
-      "debug"
+      "debug",
+      "whois"
     ]
   },
   "verification": {
@@ -412,5 +413,9 @@
     "host": "0.0.0.0",
     "publicUrl": "https://headbot.unknowngamer.dev",
     "clientId": "1577315444451180544"
+  },
+  "deploy": {
+    "repo": "xBandaku/outpost-modbot",
+    "branch": "main"
   }
 }

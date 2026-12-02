@@ -50,7 +50,7 @@ export function setupBotStatus(ctx, { env = process.env } = {}) {
       const q = ctx.api?.counts;
       await message.reply({ embeds: [ctx.card({
         kind: gaps.length ? 'update' : 'create', title: '🩺 Bot status',
-        summary: `**Outpost Head Bot ${version ? `v${version}` : ''}** on Node ${process.version} (${process.platform})`,
+        summary: `**Outpost Head Bot ${version ? `v${version}` : ''}**${ctx.deployInfo?.()?.commit ? ` · commit \`${ctx.deployInfo().commit.slice(0, 7)}\`` : ''} on Node ${process.version} (${process.platform})`,
         details: [
           `⏱️ **Up for** ${formatRemaining(process.uptime() * 1000)} (since ${ts(Date.now() - process.uptime() * 1000)})`,
           `🧠 **Memory** ${Math.round(mem.rss / 1048576)} MB (heap ${Math.round(mem.heapUsed / 1048576)} MB)`,
@@ -58,6 +58,7 @@ export function setupBotStatus(ctx, { env = process.env } = {}) {
           `💾 **Last backup** ${backup ? `\`${backup}\`` : 'none yet'}${ctx.backupOffsite?.enabled ? ` · off-site ${ctx.backupOffsite.last ? ts(ctx.backupOffsite.last.at) : 'not yet'}` : ''}`,
           `💥 **Last crash** ${crash ? `${ts(crash.at)}${crash.error ? `: \`${String(crash.error).split('\n')[0].slice(0, 120)}\`` : ''}` : 'none recorded'}`,
           (() => { const sizes = ctx.serverSizes?.() ?? {}; const total = Object.values(sizes).reduce((a, b) => a + b, 0); return `🗂️ **Data** ${Math.round(total / 1024)} KB across ${Object.keys(sizes).length} server folder(s) · this server ${Math.round((sizes[guild.id] ?? 0) / 1024)} KB`; })(),
+          ctx.githubLine?.() ?? null,
           q ? `📡 **API** ${q.requests} requests, ${q.limited} rate-limited, ${q.failed} failed` : null,
           gaps.length ? `\n**⚠️ Not working yet (${gaps.length})**\n${gaps.join('\n')}` : '✅ Every switched-on feature has what it needs.',
         ].filter(Boolean),
@@ -80,7 +81,7 @@ export function setupBotStatus(ctx, { env = process.env } = {}) {
         store.data[guild.id] = key;
         store.save();
         if (!gaps.length) return;
-        await ctx.log(guild, config.channels.automodLog, ctx.card({
+        await ctx.log(guild, ctx.logTo(guild, 'bot', config.channels.automodLog), ctx.card({
           kind: 'update', title: '🧩 Some features are on but not set up',
           summary: 'These are switched on but can\'t work yet. This notice only comes back if the list changes.',
           details: gaps,

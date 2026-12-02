@@ -13,7 +13,7 @@ import { channelPermissions } from '../perms.js';
 import { LOG_FALLBACK } from '../auditlog.js';
 
 const CHECK = ['ViewChannel', 'SendMessages', 'EmbedLinks', 'AttachFiles', 'ReadMessageHistory', 'AddReactions', 'ManageMessages', 'ManageChannels', 'CreatePublicThreads', 'SendMessagesInThreads', 'MentionEveryone'];
-const LOG_CATEGORIES = ['applications', 'channels', 'threads', 'webhooks', 'emojis', 'invites', 'messages', 'members', 'roles', 'server', 'moderation', 'voice'];
+const LOG_CATEGORIES = ['bot', 'applications', 'channels', 'threads', 'webhooks', 'emojis', 'invites', 'messages', 'members', 'roles', 'server', 'moderation', 'voice'];
 
 export function setupDebug(ctx) {
   const { client, config } = ctx;

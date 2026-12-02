@@ -25,6 +25,13 @@ export function setupGuard(ctx) {
     store.save();
   });
 
+  /** For !whois: does this user's name look like someone banned here recently? (match or null) */
+  ctx.altMatch = (guildId, user) => {
+    const cutoff = Date.now() - (altCfg.rememberDays ?? 180) * DAY;
+    const recent = (store.data.banned ?? []).filter((b) => b.at > cutoff && b.guildId === guildId && b.userId !== user?.id);
+    return findAlt(namesOf(user), recent);
+  };
+
   async function checkAlt(member) {
     if (!altCfg.enabled) return;
     const cutoff = Date.now() - altCfg.rememberDays * DAY;

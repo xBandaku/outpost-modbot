@@ -8,6 +8,12 @@ export function setupLevels(ctx) {
   if (!config.leveling?.enabled) return;
   const store = new LevelStore(join(ctx.dataDir, 'levels.json'), config.leveling);
   setInterval(() => store.flush(), 30e3).unref();
+  /** For !whois: { level, xp, rank } or null. */
+  ctx.levelOf = (guildId, userId) => {
+    const { xp } = store.get(guildId, userId);
+    if (!xp) return null;
+    return { xp, level: levelFromXp(xp).level, rank: store.ranking(guildId).findIndex((r) => r.userId === userId) + 1 || null };
+  };
   process.on('exit', () => store.flush());
 
   async function giveRewards(guild, member, level) {

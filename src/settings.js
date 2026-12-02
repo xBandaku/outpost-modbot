@@ -164,6 +164,7 @@ export const SETTABLE = {
   logroles: { path: 'logging.routes.roles', type: 'channel', about: 'log: roles created/edited/deleted' },
   logserver: { path: 'logging.routes.server', type: 'channel', about: 'log: server settings (and roles/members if those have none)' },
   logmoderation: { path: 'logging.routes.moderation', type: 'channel', about: 'log: kicks, bans and unbans done outside the bot' },
+  logbot: { path: 'logging.routes.bot', type: 'channel', about: 'log: bot updates, GitHub status, crashes and setup notices' },
   logvoice: { path: 'logging.routes.voice', type: 'channel', about: 'log: voice joins, leaves, moves and disconnects' },
   birthdays: { path: 'birthdays.enabled', type: 'bool', about: 'birthday shout-outs (!birthday)' },
   birthdaychannel: { path: 'birthdays.channel', type: 'channel', about: 'where birthday shout-outs go (default: #general or #hangout)' },

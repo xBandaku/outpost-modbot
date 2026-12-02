@@ -164,6 +164,7 @@ Mistyped commands get a "did you mean".
 | `!kick` `!softban` | Kick / Ban members | Softban = kick and delete their last day of messages |
 | `!ban @user [7d] reason` `!unban` `!tempbans` | Ban members | Permanent or timed bans; timed bans lift themselves even after a restart |
 | `!history` `!case 12` `!note @user text` `!reason 12 text` | Time out members | Case records and staff-only notes |
+| `!whois @user` | Time out members | One card: account and join dates, roles, active timeout/mute/ban, warnings, cases, notes, level, alt match |
 | `!punishment 3 timeout 1h` `!punishments` | Manage server | The punishment ladder (default: 1h timeout at 3, kick at 5) |
 | `!purge 20` | Manage messages | Bulk delete |
 | `!lockdown [#ch]` `!unlock` `!slowmode 10s` `!raidmode on` | Manage channels | Lock a channel, slowmode, raid mode |
@@ -236,6 +237,7 @@ A moderator can't act on anyone whose highest role is equal to or above their ow
 | `!backup` / `!backup verify` | Back up now / restore-test the newest backup |
 | `!reload` | Apply `config.json` changes without restarting |
 | `!apistats` | API request queue numbers |
+| `!debug` | Testing tools: `info`, `config <path>`, `perms [#ch]`, `channel <name>`, `log <type>`, `star <id>`, `modmail` |
 
 Bot owners (`BOT_OWNER_IDS` in `.env`) outrank every server permission. With none set, these fall back to the server owner.
 
@@ -348,6 +350,10 @@ data/
 - **Off-site copies** (off by default): any S3-compatible bucket (R2, B2, Wasabi, MinIO…) or rclone remote,
   set in `backup.offsite`.
 - **Restore:** stop the bot, copy a backup's files into `data/`, start it.
+
+**Updates:** after each restart on new code the bot posts **🚀 Updated to `abc1234`** with the new commits, plus
+GitHub's latest commit and whether the bot is up to date. If GitHub stays ahead for 15 minutes it says so once.
+These, crash alerts and setup notices go to `!set logbot #channel` (else the automod log). `!botstatus` shows both commits.
 
 ---
 
