@@ -46,7 +46,11 @@ export function setupPolls(ctx) {
     const p = store.data.polls[messageId];
     if (!p || p.ended) return null;
     clearTimeout(timers.get(messageId));
-    const msg = await client.channels.fetchMessage(p.channelId, messageId).catch(() => null);
+    // Only a deleted message ends it silently; a passing API error throws before it is marked ended, and the timer retries.
+    const msg = await client.channels.fetchMessage(p.channelId, messageId).catch((err) => {
+      if (ctx.isGone(err)) return null;
+      throw err;
+    });
     p.ended = true;
     p.endedAt = Date.now();
     store.save();
@@ -64,7 +68,13 @@ export function setupPolls(ctx) {
     const delay = Math.min(Math.max(p.endsAt - Date.now(), 0), 2 ** 31 - 1);
     const t = setTimeout(() => {
       if (Date.now() < p.endsAt) return schedule(messageId);
-      endPoll(messageId).catch((e) => console.warn(`[poll] ${e.message}`));
+      const attempt = () => endPoll(messageId).catch((e) => {
+        console.warn(`[poll] ${e.message} (trying again in a minute)`);
+        const r = setTimeout(attempt, 60e3);
+        r.unref?.();
+        timers.set(messageId, r);
+      });
+      attempt();
     }, delay);
     t.unref?.();
     timers.set(messageId, t);

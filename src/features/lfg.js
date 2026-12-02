@@ -61,7 +61,8 @@ export function setupLfg(ctx) {
       const gameWords = numAt > 0 ? args.slice(0, numAt) : [args[0]];
       const players = numAt > 0 ? Math.min(99, Number(args[numAt])) : null;
       const note = (numAt > 0 ? args.slice(numAt + 1) : args.slice(1)).join(' ').replace(/@(everyone|here)/gi, '@\u200b$1').slice(0, 300);
-      const role = findGameRole(roles, gameWords.join(' '), staff);
+      // Only roles that pass the game-role filter (no staff, mod-power or bot-managed roles) can be pinged.
+      const role = findGameRole(gameRoles(roles, staff).filter((r) => !r.managed), gameWords.join(' '), staff);
       const game = role ? role.name.replace(/^[^\p{L}\p{N}]+/u, '').trim() : gameWords.join(' ');
       const who = message.member?.displayName ?? message.author.globalName ?? message.author.username;
       const ping = role && opts.pingRoles ? `<@&${role.id}> ` : '';

@@ -33,6 +33,7 @@ export function setupLevels(ctx) {
 
   client.on(Events.MessageCreate, async (message) => {
     if (!message.guildId || message.author.bot || ctx.isCommand(message.content)) return;
+    if (!config.leveling?.enabled) return; // this server turned leveling off ("!set leveling off")
     try {
       const guild = message.guild ?? (await message.resolveGuild());
       const chName = guild.channels.get(message.channelId)?.name;

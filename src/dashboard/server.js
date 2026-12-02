@@ -81,9 +81,12 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
       try {
         const member = await guild.members.fetch(session.user.id, { force: true });
         ok = !!member?.permissions?.has?.(PermissionFlags.ManageGuild);
-      } catch {
-        const bits = session.oauthPerms.get(guild.id);
-        ok = bits != null && ((bits & PermissionFlags.Administrator) !== 0n || (bits & PermissionFlags.ManageGuild) !== 0n);
+      } catch (err) {
+        // Not in the server any more (kicked, banned, left): no access, whatever the sign-in snapshot said.
+        // Only a passing API error falls back to the permissions captured at sign-in.
+        const gone = err?.code === 'MEMBER_NOT_FOUND' || err?.status === 404 || err?.statusCode === 404;
+        const bits = gone ? null : session.oauthPerms.get(guild.id);
+        ok = bits != null &&((bits & PermissionFlags.Administrator) !== 0n || (bits & PermissionFlags.ManageGuild) !== 0n);
       }
     }
     permCache.set(key, { ok, at: now() });

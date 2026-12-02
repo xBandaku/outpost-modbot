@@ -103,13 +103,28 @@ export function setupAppeals(ctx) {
   ctx.onDirectMessage = async (message) => {
     const uid = message.author.id;
     if (message.author.bot) return modmail?.(message);
-    const entry = store.data.open[uid];
+    let entry = store.data.open[uid];
     try {
+      // An appeal left open after the ban was lifted another way (tempban ended, !unban): close the record so
+      // their DMs reach modmail instead of an old appeal thread.
+      if (entry) {
+        const g = client.guilds.get(entry.guildId);
+        // Only a real "no such ban" (404) counts; a passing API error must not close a live appeal.
+        const lifted = g?.fetchBan ? await g.fetchBan(uid).then(() => false, (err) => ctx.isGone(err)) : false;
+        if (lifted) { delete store.data.open[uid]; store.save(); entry = null; }
+      }
       if (entry || opening.has(uid)) {
         const threadId = entry?.threadId ?? (await opening.get(uid));
-        await client.channels.send(threadId, { embeds: [ctx.card({ kind: 'message', title: '💬 Appellant', author: message.author, summary: message.content.slice(0, 3900) || '*(empty)*' })] });
-        await message.react('✅').catch(() => {});
-        return;
+        try {
+          await client.channels.send(threadId, { embeds: [ctx.card({ kind: 'message', title: '💬 Appellant', author: message.author, summary: message.content.slice(0, 3900) || '*(empty)*' })] });
+          await message.react('✅').catch(() => {});
+          return;
+        } catch (err) {
+          // The appeal thread was deleted: forget it and start over below.
+          if (!entry || !ctx.isGone(err)) throw err;
+          delete store.data.open[uid];
+          store.save();
+        }
       }
       const found = await bannedIn(uid);
       if (!found) return modmail?.(message);

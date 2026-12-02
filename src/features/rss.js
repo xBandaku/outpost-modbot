@@ -42,11 +42,23 @@ export async function steamFeedName(url, title, fetchFn = fetch) {
   } catch { return null; }
 }
 
+/** An absolute http(s) link, resolving relative ones ("/blog/post") against `base`; null if it can't be one. */
+function absoluteLink(link, base) {
+  if (!link) return null;
+  try {
+    const u = new URL(link, base);
+    return /^https?:$/.test(u.protocol) ? u.href : null;
+  } catch { return null; }
+}
+
 export function rssCard(feed, item) {
   const e = new EmbedBuilder().setTitle(item.title.slice(0, 256)).setColor(0xf26522);
-  if (item.link) e.setURL(item.link);
+  // Embeds reject relative or odd links, which would stop the feed posting at that item.
+  const site = absoluteLink(feed.link, feed.url);
+  const link = absoluteLink(item.link, site ?? feed.url);
+  if (link) e.setURL(link);
   const name = feed.name ?? feed.title;
-  if (name) e.setAuthor({ name: `📰 ${name}`.slice(0, 256), url: feed.link ?? undefined });
+  if (name) e.setAuthor({ name: `📰 ${name}`.slice(0, 256), url: site ?? undefined });
   if (item.summary) e.setDescription(item.summary.length > 350 ? `${item.summary.slice(0, 347).trimEnd()}…` : item.summary);
   if (item.image) e.setImage(item.image);
   if (item.date) e.setTimestamp(new Date(item.date));
@@ -90,7 +102,7 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
     const feed = {
       id, guildId: guild.id, channelId, url: res.url ?? url, title: parsed.title, link: parsed.link, etag: res.etag ?? null,
       name: name ?? (await steamFeedName(res.url ?? url, parsed.title, fetchFn ?? ctx.fetch ?? fetch)),
-      lastModified: res.lastModified ?? null, seen: parsed.items.map((i) => i.id).slice(0, SEEN_CAP), addedBy: by,
+      lastModified: res.lastModified ?? null, seen: parsed.items.map((i) => i.id).slice(0, Math.max(SEEN_CAP, parsed.items.length)), addedBy: by,
       addedAt: Date.now(), failures: 0, lastError: null, lastOk: Date.now(),
     };
     store.data.feeds[id] = feed;
@@ -108,7 +120,13 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
   }
 
   /** Checks one feed; posts new items oldest first. Returns how many were posted. */
-  async function poll(feed) {
+  // One poll per feed at a time: "!rss check" during a background poll joins it instead of posting the same items twice.
+  const polling = new Map(); // feed id -> running poll
+  function poll(feed) {
+    if (!polling.has(feed.id)) polling.set(feed.id, pollNow(feed).finally(() => polling.delete(feed.id)));
+    return polling.get(feed.id);
+  }
+  async function pollNow(feed) {
     let res;
     try {
       res = await get(feed.url, feed);
@@ -138,7 +156,10 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
       feed.lastError = `can't post in the channel: ${err.message}`;
     }
     for (const item of fresh) if (!toPost.includes(item)) seen.add(item.id); // skipped part of a backlog
-    feed.seen = [...seen].slice(-SEEN_CAP);
+    // Keep every ID that is still in the feed (newest first), then older ones up to the cap. Trimming the
+    // front instead would forget items still listed in a big feed, and they'd be posted again.
+    const current = parsed.items.map((i) => i.id).filter((id) => seen.has(id));
+    feed.seen = [...new Set([...current, ...seen])].slice(0, Math.max(SEEN_CAP, current.length));
     store.save();
     return posted;
   }

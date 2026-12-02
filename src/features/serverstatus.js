@@ -34,6 +34,8 @@ export function statusCard(guildName, servers, results, now = Date.now()) {
   return e;
 }
 
+const PALWORLD_TRUSTED_ONLY = "palworld checks use the bot owner's admin password, so they only work on trusted servers";
+
 export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => lookup(h, { all: true }) } = {}) {
   const { client, config } = ctx;
   const store = new JsonFile(join(ctx.dataDir, 'serverstatus.json'), { next: 1, guilds: {} });
@@ -43,8 +45,9 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
   const g = (guildId) => (store.data.guilds[guildId] ??= { servers: [], panel: null });
 
   /** Servers on private networks (or the VPS itself) are only allowed for trusted servers. */
+  const trusted = (guildId) => (opts.trustedGuilds ?? []).includes(guildId);
   async function targetAllowed(guildId, host) {
-    if ((opts.trustedGuilds ?? []).includes(guildId)) return null;
+    if (trusted(guildId)) return null;
     if (/^(localhost|.*\.local|.*\.internal)$/i.test(host)) return 'private addresses are only allowed for trusted servers';
     const addrs = isIP(host) ? [{ address: host }] : await resolve(host).catch(() => []);
     if (!addrs.length) return "that host couldn't be found";
@@ -56,7 +59,10 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
     const entry = g(guild.id);
     for (const s of entry.servers) {
       const prev = results[s.id];
-      const r = await query(s).catch((err) => ({ online: false, error: err.message }));
+      // Re-check the address every time (the name could now point somewhere private), and never send the
+      // bot owner's Palworld admin password to a host chosen by an untrusted server.
+      const bad = s.type === 'palworld' && !trusted(guild.id) ? PALWORLD_TRUSTED_ONLY : await targetAllowed(guild.id, s.host);
+      const r = bad ? { online: false, error: bad } : await query(s).catch((err) => ({ online: false, error: err.message }));
       results[s.id] = r;
       if (!r.online && !s.downSince) s.downSince = Date.now();
       if (r.online) s.downSince = null;
@@ -113,6 +119,7 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
       host = m?.[1]; port = Number(m?.[2] ?? STATUS_TYPES[type]);
       if (!host || !port || port > 65535) throw new Error('give the address as host:port, e.g. 203.0.113.5:27015');
     }
+    if (type === 'palworld' && !trusted(guild.id)) throw new Error(PALWORLD_TRUSTED_ONLY);
     const bad = await targetAllowed(guild.id, host);
     if (bad) throw new Error(bad);
     const s = { id: store.data.next++, name: name.slice(0, 60), type, host, port, url, game: name, addedBy: by };

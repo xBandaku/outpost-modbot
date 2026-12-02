@@ -66,12 +66,22 @@ export function setupSupport(ctx) {
     const entry = open.data.threads[key('modmail', uid)];
     const isNew = !entry && !opening.has(uid);
     if (isNew) opening.set(uid, openModmail(message.author, guild).finally(() => opening.delete(uid)));
-    const threadId = entry?.threadId ?? (await opening.get(uid));
+    let threadId = entry?.threadId ?? (await opening.get(uid));
     const files = [...(message.attachments?.values?.() ?? [])].map((a) => a.url).join('\n');
-    await client.channels.send(threadId, { embeds: [ctx.card({
+    const body = { embeds: [ctx.card({
       kind: 'message', title: '💬 Member', author: message.author,
       summary: `${message.content || ''}${files ? `\n${files}` : ''}`.slice(0, 3900) || '*(empty)*',
-    })] });
+    })] };
+    try {
+      await client.channels.send(threadId, body);
+    } catch (err) {
+      // Staff deleted the thread by hand: forget it and open a fresh one, or the member could never reach staff again.
+      if (!entry || !ctx.isGone(err)) throw err;
+      delete open.data.threads[key('modmail', uid)];
+      open.save();
+      threadId = await openModmail(message.author, guild);
+      await client.channels.send(threadId, body);
+    }
     await message.react('✅').catch(() => {});
     if (isNew) {
       await message.reply(`📬 Your message has been sent to the **${guild.name}** staff team. Anything else you send here goes to them too. A staff member will reply here soon.`);

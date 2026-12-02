@@ -129,7 +129,11 @@ export function setupFun(ctx) {
 
   async function finish(g, { reroll = false } = {}) {
     clearTimeout(timers.get(g.messageId));
-    const msg = await client.channels.fetchMessage(g.channelId, g.messageId).catch(() => null);
+    // Only a deleted message ends it with no result; a passing API error throws, and the timer retries.
+    const msg = await client.channels.fetchMessage(g.channelId, g.messageId).catch((err) => {
+      if (ctx.isGone(err)) return null;
+      throw err;
+    });
     if (!msg) {
       // The giveaway message was deleted: stop it, or it is retried after every restart forever.
       if (!g.ended) giveaways.markEnded(g.messageId, []);
@@ -163,7 +167,13 @@ export function setupFun(ctx) {
     timers.set(g.messageId, setTimeout(() => {
       // setTimeout caps at ~24.8 days, so long giveaways re-check until they're actually due.
       if (Date.now() < g.endAt) return schedule(g);
-      finish(g).catch((e) => console.warn(`[giveaway] ${e.message}`));
+      const attempt = () => finish(g).catch((e) => {
+        console.warn(`[giveaway] ${e.message} (trying again in a minute)`);
+        const t = setTimeout(attempt, 60e3);
+        t.unref?.();
+        timers.set(g.messageId, t);
+      });
+      attempt();
     }, delay));
     timers.get(g.messageId).unref?.();
   }

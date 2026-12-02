@@ -35,7 +35,14 @@ export class JsonFile {
       const file = join(this.serversDir, g, this.name);
       if (!existsSync(file)) continue;
       foundParts = true;
-      try { this.data = mergeGuild(this.data, readJson(file), this.rules); } catch (err) { console.warn(`[data] ${file}: ${err.message}`); }
+      try {
+        this.data = mergeGuild(this.data, readJson(file), this.rules);
+      } catch (err) {
+        // Unreadable (truncated, sync conflict...): move it aside so the next save can't delete or overwrite it.
+        const aside = `${file}.corrupt-${Date.now()}`;
+        try { renameSync(file, aside); } catch { /* leave it; the warning still says what happened */ }
+        console.warn(`[data] ${file} could not be read (${err.message}); kept as ${basename(aside)} for recovery.`);
+      }
     }
     // First run with per-server storage: keep an untouched copy of the old single file before it's split.
     if (!foundParts && existsSync(path)) {

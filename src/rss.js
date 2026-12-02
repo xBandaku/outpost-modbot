@@ -94,7 +94,14 @@ export function isPrivateAddress(ip) {
       || (a === 192 && b === 168) || (a === 100 && b >= 64 && b <= 127) || a >= 224;
   }
   const v6 = ip.toLowerCase();
-  if (v6.startsWith('::ffff:')) return isPrivateAddress(v6.slice(7));
+  // IPv4 inside IPv6 (mapped ::ffff:, compatible ::, NAT64 64:ff9b::), dotted or in the hex form Node
+  // normalises URLs to ([::ffff:127.0.0.1] becomes ::ffff:7f00:1): judge the IPv4 address inside.
+  const embedded = /^(?:::ffff:|::|64:ff9b::)(?:(\d+\.\d+\.\d+\.\d+)|([0-9a-f]{1,4}):([0-9a-f]{1,4}))$/.exec(v6);
+  if (embedded) {
+    if (embedded[1]) return isPrivateAddress(embedded[1]);
+    const hi = Number.parseInt(embedded[2], 16); const lo = Number.parseInt(embedded[3], 16);
+    return isPrivateAddress(`${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`);
+  }
   return v6 === '::' || v6 === '::1' || v6.startsWith('fc') || v6.startsWith('fd') || v6.startsWith('fe80') || v6.startsWith('ff');
 }
 

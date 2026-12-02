@@ -95,7 +95,13 @@ export function setupFreeGames(ctx, { fetchFn } = {}) {
   }
 
   /** Posts the games this server hasn't seen yet. Runs inside the server's settings. */
-  async function postFor(guild, offers, upcoming = latest.upcoming ?? []) {
+  // One post round per server at a time: "!freegames check" during the background round joins it (no duplicates).
+  const posting = new Map(); // guild id -> running postFor
+  function postFor(guild, offers, upcoming = latest.upcoming ?? []) {
+    if (!posting.has(guild.id)) posting.set(guild.id, postForNow(guild, offers, upcoming).finally(() => posting.delete(guild.id)));
+    return posting.get(guild.id);
+  }
+  async function postForNow(guild, offers, upcoming) {
     if (!opts.enabled) return 0;
     const channel = ctx.findChannel(guild, opts.channel);
     if (!channel) return 0;

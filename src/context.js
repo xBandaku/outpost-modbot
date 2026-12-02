@@ -190,20 +190,38 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
       });
     },
 
+    /**
+     * True when an API error means the channel or message really is gone (404 / not found), as opposed to
+     * a passing failure (5xx, timeout) that is worth retrying.
+     */
+    isGone(err) {
+      return err?.statusCode === 404 || err?.status === 404
+        || ['CHANNEL_NOT_FOUND', 'MESSAGE_NOT_FOUND', 'UNKNOWN_CHANNEL', 'UNKNOWN_MESSAGE'].includes(err?.code)
+        || /unknown (channel|message)/i.test(err?.message ?? '');
+    },
+
     /** Deletes one of the bot's own messages after `seconds` (0 or less keeps it). */
     autoDelete(msg, seconds) {
       if (!msg?.delete || !(seconds > 0)) return;
+      // Node timers overflow past ~24.8 days and fire after 1 ms; a delay that long means "keep it".
+      const ms = seconds * 1e3;
+      if (ms > 2 ** 31 - 1) return;
       setTimeout(() => {
         ctx.markBotDeleted(msg.id);
         msg.delete().catch(() => {});
-      }, seconds * 1e3).unref?.();
+      }, ms).unref?.();
     },
 
-    /** User ID from an @mention or a raw ID. */
+    /**
+     * User ID from the argument itself (an @mention or a raw ID). Only when no argument was typed does it
+     * fall back to the message's first mention, so `!ban 123… spam @Bob` targets 123…, not Bob.
+     */
     targetId(message, arg) {
-      if (message.mentions?.length) return message.mentions[0].id;
-      const id = (arg ?? '').replace(/[<@!>]/g, '');
-      return /^\d{5,}$/.test(id) ? id : null;
+      if (arg) {
+        const id = /^<@!?(\d+)>$/.exec(arg)?.[1] ?? arg;
+        return /^\d{5,}$/.test(id) ? id : null;
+      }
+      return message.mentions?.[0]?.id ?? null;
     },
 
     /** Checks the moderator outranks the target and the bot can act on them. Returns an error string or null. */
@@ -214,7 +232,12 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
         return `${target.user.username}'s highest role is the same as or above yours.`;
       }
       if (!guild.members.me) await guild.members.fetchMe();
-      if (!target[capability]) return `My role is too low (or missing a permission) to do that to ${target.user.username}. Move the bot's role higher in Roles.`;
+      // 'roleManageable' (mute/unmute is a role change): the bot needs Manage Roles and a higher role, not Moderate Members.
+      const me = guild.members.me;
+      const able = capability === 'roleManageable'
+        ? Boolean(me?.permissions?.has?.(PermissionFlags.ManageRoles)) && ctx.highestPosition(target) < ctx.highestPosition(me)
+        : target[capability];
+      if (!able) return `My role is too low (or missing a permission) to do that to ${target.user.username}. Move the bot's role higher in Roles.`;
       return null;
     },
 

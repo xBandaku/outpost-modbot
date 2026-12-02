@@ -27,6 +27,7 @@ export function setupTags(ctx, { now: clock = () => Date.now() } = {}) {
     run: async ({ message, guild, args, moderator }) => {
       const sub = (args[0] ?? '').toLowerCase();
       const tags = tagsOf(guild.id);
+      const has = (n) => Object.hasOwn(tags, n); // not inherited names like __proto__ or constructor
       if (!sub) return message.reply(`Usage: \`${config.prefix}tag <name>\`. \`${config.prefix}tags\` lists them.`);
 
       if (['add', 'edit', 'remove', 'delete'].includes(sub)) {
@@ -34,7 +35,7 @@ export function setupTags(ctx, { now: clock = () => Date.now() } = {}) {
         const name = (args[1] ?? '').toLowerCase();
         if (!NAME.test(name) || RESERVED.has(name)) return message.reply('Tag names are 1–32 letters, numbers, `-` or `_` (and not add/edit/remove/list).');
         if (sub === 'remove' || sub === 'delete') {
-          if (!tags[name]) return message.reply(`There's no tag **${name}**.`);
+          if (!has(name)) return message.reply(`There's no tag **${name}**.`);
           delete tags[name];
           store.save();
           return message.reply(`🗑️ Removed tag **${name}**.`);
@@ -44,14 +45,14 @@ export function setupTags(ctx, { now: clock = () => Date.now() } = {}) {
         const at = raw.toLowerCase().indexOf(name, raw.toLowerCase().indexOf(sub) + sub.length);
         const text = (at >= 0 ? raw.slice(at + name.length) : args.slice(2).join(' ')).trim().slice(0, 1800);
         if (!text) return message.reply(`Give the tag some text: \`${config.prefix}tag ${sub} ${name} <text>\`.`);
-        if (sub === 'add' && tags[name]) return message.reply(`**${name}** already exists. Use \`${config.prefix}tag edit ${name} <text>\`.`);
-        if (sub === 'edit' && !tags[name]) return message.reply(`There's no tag **${name}**. Use \`${config.prefix}tag add\`.`);
-        tags[name] = { text, by: message.author.id, at: clock(), uses: tags[name]?.uses ?? 0 };
+        if (sub === 'add' && has(name)) return message.reply(`**${name}** already exists. Use \`${config.prefix}tag edit ${name} <text>\`.`);
+        if (sub === 'edit' && !has(name)) return message.reply(`There's no tag **${name}**. Use \`${config.prefix}tag add\`.`);
+        tags[name] = { text, by: message.author.id, at: clock(), uses: (has(name) && tags[name].uses) || 0 };
         store.save();
         return message.reply(`🏷️ ${sub === 'add' ? 'Saved' : 'Updated'} tag **${name}**. Anyone can post it with \`${config.prefix}tag ${name}\`.`);
       }
 
-      const tag = tags[sub];
+      const tag = has(sub) ? tags[sub] : null;
       if (!tag) {
         const close = Object.keys(tags).filter((n) => n.includes(sub) || sub.includes(n)).slice(0, 5);
         return message.reply(`There's no tag **${sub}**.${close.length ? ` Did you mean ${close.map((n) => `\`${n}\``).join(', ')}?` : ` \`${config.prefix}tags\` lists them.`}`);

@@ -112,7 +112,7 @@ export function setupRouter(ctx) {
     clearTimeout(s.timer);
     const ms = idleMs();
     s.idleMs = ms;
-    if (!ms) return;
+    if (!ms || ms > 2 ** 31 - 1) return; // too long for a Node timer (it would fire at once): just keep the page
     s.timer = setTimeout(() => { closeHelp(messageId).catch(() => {}); }, ms);
     s.timer.unref?.();
   }

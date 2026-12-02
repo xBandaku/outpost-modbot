@@ -73,12 +73,18 @@ export function setupModeration(ctx) {
 
   async function unmute(guild, userId, moderator, reason) {
     const key = `${guild.id}:${userId}`;
-    delete mutes.data[key];
-    mutes.save();
     clearTimeout(muteTimers.get(key));
     const role = ctx.findRole(guild, config.roles.muted);
     const member = await guild.members.resolve(userId).catch(() => null);
+    // An automatic unmute right after a restart can run before the server's roles have loaded. Keep the record
+    // and try again in a minute, rather than forgetting the mute while the member still has the role.
+    if (!role && !moderator && key in mutes.data && !(guild.roles?.size > 0)) {
+      scheduleUnmute(guild, userId, Date.now() + 60e3);
+      return member;
+    }
     if (member && role && member.roles.has(role.id)) await member.roles.remove(role.id);
+    delete mutes.data[key];
+    mutes.save();
     await recordCase(guild, { target: member, userId, type: 'unmute', moderator, reason, title: 'Member unmuted', color: 'info' });
     return member;
   }
@@ -268,6 +274,8 @@ export function setupModeration(ctx) {
   ctx.command({
     name: 'clearwarns', category: MOD, perm: P.ModerateMembers, needsMember: true, usage: 'clearwarns @user', description: 'remove all warnings',
     run: async ({ message, guild, moderator, target }) => {
+      const err = await ctx.canAct(guild, moderator, target, 'moderatable');
+      if (err) return message.reply(err);
       const removed = warnings.clear(guild.id, target.id);
       await message.reply(`Cleared ${removed} warning(s) for **${target.user.username}**.`);
       await ctx.log(guild, config.channels.modLog, ctx.card({
@@ -368,7 +376,7 @@ export function setupModeration(ctx) {
     run: async ({ message, guild, moderator, target, args }) => {
       const role = ctx.findRole(guild, config.roles.muted);
       if (!role) return message.reply(`There's no "${config.roles.muted}" role.`);
-      const err = await ctx.canAct(guild, moderator, target, 'moderatable');
+      const err = await ctx.canAct(guild, moderator, target, 'roleManageable');
       if (err) return message.reply(err);
       const ms = parseDuration(args[1]);
       const reason = args.slice(ms ? 2 : 1).join(' ') || 'No reason given';
@@ -385,7 +393,7 @@ export function setupModeration(ctx) {
   ctx.command({
     name: 'unmute', category: MOD, perm: P.ManageRoles, needsMember: true, usage: 'unmute @user', description: 'remove the Muted role',
     run: async ({ message, guild, moderator, target }) => {
-      const err = await ctx.canAct(guild, moderator, target, 'moderatable');
+      const err = await ctx.canAct(guild, moderator, target, 'roleManageable');
       if (err) return message.reply(err);
       await unmute(guild, target.id, moderator, 'Unmuted by a moderator');
       await message.reply(`🗣️ Unmuted **${target.user.username}**.`);
@@ -561,6 +569,8 @@ export function setupModeration(ctx) {
     name: 'pardon', category: MOD, perm: P.ModerateMembers, needsMember: true, usage: 'pardon @user [number] reason',
     description: "remove someone's latest warning(s)",
     run: async ({ message, guild, moderator, target, args }) => {
+      const err = await ctx.canAct(guild, moderator, target, 'moderatable');
+      if (err) return message.reply(err);
       const n = Math.min(50, Math.max(1, Number.parseInt(args[1], 10) || 1));
       const reason = args.slice(Number.parseInt(args[1], 10) ? 2 : 1).join(' ') || 'No reason given';
       const removed = warnings.pardon(guild.id, target.id, n);

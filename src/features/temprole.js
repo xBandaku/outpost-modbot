@@ -28,9 +28,17 @@ export function setupTempRoles(ctx, { now: clock = () => Date.now() } = {}) {
 
   async function expire(entry) {
     timers.delete(keyOf(entry));
+    const guild = client.guilds?.get?.(entry.guildId);
+    // Overdue entries fire during startup, before login has loaded the servers. Keep the entry and try again
+    // shortly, so the member doesn't keep the role forever. Once logged in, a missing server means the bot left.
+    if (!guild && !client.readyAt) {
+      const t = setTimeout(() => expire(entry).catch(() => {}), 30e3);
+      t.unref?.();
+      timers.set(keyOf(entry), t);
+      return false;
+    }
     store.data.items = store.data.items.filter((t) => keyOf(t) !== keyOf(entry));
     store.save();
-    const guild = client.guilds?.get?.(entry.guildId);
     const member = guild && (await guild.members.resolve(entry.userId).catch(() => null));
     if (!member) return false; // left the server: nothing to take back
     const ok = await member.roles.remove(entry.roleId).then(() => true).catch(() => false);

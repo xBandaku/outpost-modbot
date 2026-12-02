@@ -56,8 +56,9 @@ export function setupVoice(ctx, { now: clock = () => Date.now(), graceMs = EMPTY
       if (o.enabled && hub && hub.name === o.hub && userId !== client.user?.id) {
         const member = await guild.members.resolve(userId).catch(() => null);
         const name = fill(o.name, { user: member?.user?.globalName || member?.user?.username || 'Someone' });
+        let room = null;
         try {
-          const room = await guild.createChannel({
+          room = await guild.createChannel({
             name, type: ChannelType.GuildVoice, parentId: hub.parentId ?? undefined,
             permissionOverwrites: [{ id: userId, type: MEMBER, allow: [P.ManageChannels, P.MoveMembers, P.Connect, P.ViewChannel] }],
           });
@@ -68,6 +69,9 @@ export function setupVoice(ctx, { now: clock = () => Date.now(), graceMs = EMPTY
           created = room;
         } catch (err) {
           console.warn(`[tempvoice] couldn't make a room: ${err.message} (needs Manage Channels and Move Members)`);
+          // Made the room but couldn't move them in (e.g. they already left the hub): no leave event will
+          // ever come for it, so remove it now instead of leaving an empty room behind.
+          if (room && !created) await deleteIfEmpty(guild, room.id).catch(() => {});
         }
       }
       // Left a room: delete it once it's empty.
