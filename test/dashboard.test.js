@@ -108,6 +108,9 @@ test('editing settings: CSRF + origin checks, values validated, audit log record
   const csrf = csrfOf(page.text);
   assert.equal((await w.req('/g/100/settings', { method: 'POST', form: { key: 'modlog', value: '12', op: 'save' } })).status, 403, 'no CSRF token');
   assert.equal((await w.req('/g/100/settings', { method: 'POST', form: { csrf, key: 'modlog', value: '12', op: 'save' }, headers: { origin: 'https://evil.example' } })).status, 403, 'cross-site');
+  assert.equal((await w.req('/g/100/settings', { method: 'POST', form: { csrf, key: 'modlog', value: '12', op: 'save' }, headers: { origin: 'null', 'sec-fetch-site': 'cross-site' } })).status, 403, 'Origin null from another site');
+  // Chrome sends "Origin: null" for the dashboard's own form posts; Sec-Fetch-Site says they're ours. This blocked every Save.
+  assert.equal((await w.req('/g/100/settings', { method: 'POST', form: { csrf, key: 'modlog', value: '12', op: 'save' }, headers: { origin: 'null', 'sec-fetch-site': 'same-origin' } })).status, 303, 'own form, Origin null');
   const ok = await w.req('/g/100/settings', { method: 'POST', form: { csrf, key: 'modlog', value: '12', op: 'save' } });
   assert.equal(ok.status, 303);
   assert.match(decodeURIComponent(ok.location), /\/g\/100\/settings\?ok=Saved: modlog → mod-log/);

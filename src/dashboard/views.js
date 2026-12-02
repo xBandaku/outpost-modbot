@@ -55,5 +55,5 @@ export function landing({ configured, error }) {
 <h1>Outpost <span class="glow">Head Bot</span><br>control deck</h1>
 <p>Manage the bot's settings, free game alerts, feeds, game server panel, cases and logs for every server where you have <b>Manage Server</b>.</p>
 ${configured ? html`<a class="btn big" href="/login">⟶ Sign in with Outpost</a>` : html`<div class="flash err">Sign-in isn't set up yet: the bot owner needs to add DASHBOARD_CLIENT_SECRET to the bot's .env and register the redirect URI.</div>`}
-${error ? html`<div class="flash err" style="margin-top:20px">${error}</div>` : ''}</div></section>`;
+${error ? html`<div class="flash err mt20">${error}</div>` : ''}</div></section>`;
 }

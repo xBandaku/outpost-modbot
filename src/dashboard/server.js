@@ -54,7 +54,7 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
 
   function send(res, status, body, headers = {}) {
     res.writeHead(status, {
-      'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer',
+      'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin',
       'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       ...(secureCookies ? { 'strict-transport-security': 'max-age=31536000' } : {}), ...headers,
     });
@@ -127,12 +127,12 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
 <div class="stat"><div class="n">${games.filter((g) => !g.upcoming).length}</div><div class="l">free games posted · 30d</div></div>
 <div class="stat"><div class="n">${feeds.length}</div><div class="l">rss feeds</div></div>
 <div class="stat"><div class="n">${servers.length ? `${up}/${servers.length}` : '—'}</div><div class="l">game servers online</div></div></div>
-<div class="cols" style="margin-top:20px"><div class="panel"><h2>Features</h2><table>${[
+<div class="cols mt20"><div class="panel"><h2>Features</h2><table>${[
   ['Automod', cfg.automod?.enabled], ['Free game alerts', cfg.freeGames?.enabled], ['RSS feeds', cfg.rss?.enabled !== false], ['Weekly digest', cfg.digest?.enabled !== false],
   ['!lfg posts', cfg.lfg?.enabled !== false], ['AI chat', cfg.aiChat?.enabled], ['Verification', cfg.verification?.enabled], ['Leveling', cfg.leveling?.enabled], ['Anti-nuke', cfg.antinuke?.enabled],
 ].map(([n, on]) => html`<tr><td>${n}</td><td><span class="tag ${on ? 'on' : 'off'}">${on ? 'on' : 'off'}</span></td></tr>`)}</table></div>
 <div class="panel"><h2>Recent setting changes</h2>${audit.length ? html`<table>${audit.map((e) => html`<tr><td class="mono">${e.setting}</td><td>${showValue(e.value).length > 60 ? `${showValue(e.value).slice(0, 57)}…` : showValue(e.value)}</td><td class="muted">${e.source}</td></tr>`)}</table>` : html`<p class="muted">None yet.</p>`}
-<h2 style="margin-top:18px">Backups</h2><p class="muted">Nightly local backup on the VPS${off?.enabled ? html` · off-site copy via <b>${off.type}</b>: ${off.last ? html`last ${when(off.last.at)}` : 'none yet'}${off.lastError ? html` <span class="tag bad">failed ${when(off.lastError.at)}</span>` : ''}` : html` · <span class="tag warn">off-site copies not configured</span>`}</p></div></div>`;
+<h2 class="mt18">Backups</h2><p class="muted">Nightly local backup on the VPS${off?.enabled ? html` · off-site copy via <b>${off.type}</b>: ${off.last ? html`last ${when(off.last.at)}` : 'none yet'}${off.lastError ? html` <span class="tag bad">failed ${when(off.lastError.at)}</span>` : ''}` : html` · <span class="tag warn">off-site copies not configured</span>`}</p></div></div>`;
     },
 
     async settings({ guild, session }) {
@@ -153,7 +153,7 @@ ${SECTIONS.map(([title, test]) => html`<div class="panel"><h2>${title}</h2>${row
 <div class="checks"><label><input type="checkbox" name="store" value="all" ${stores.includes('all') ? 'checked' : ''}> all</label>${Object.entries(STORES).filter(([k]) => k !== 'other').map(([k, n]) => html`<label><input type="checkbox" name="store" value="${k}" ${stores.includes(k) ? 'checked' : ''}> ${n}</label>`)}</div>
 <div class="actions"><button class="btn small">Save</button></div></form></div>
 <div class="cols"><div class="panel"><h2>Actions</h2><form method="post" action="/g/${guild.id}/freegames/check" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}"><button class="btn">⟳ Check stores now</button></form>
-<form method="post" action="/g/${guild.id}/freegames/rolemenu" class="inline-form" style="margin-top:16px"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post the store ping-role menu in<select name="channel">${channelsOf(guild).map((c) => html`<option value="${c.id}" ${c.name === cfg.channel ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post menu</button></form></div>
+<form method="post" action="/g/${guild.id}/freegames/rolemenu" class="inline-form mt16"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post the store ping-role menu in<select name="channel">${channelsOf(guild).map((c) => html`<option value="${c.id}" ${c.name === cfg.channel ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post menu</button></form></div>
 <div class="panel"><h2>Next on Epic</h2>${upcoming.length ? html`<table>${upcoming.map((u) => html`<tr><td><a href="${u.url}" target="_blank" rel="noopener noreferrer">${u.title}</a></td><td class="muted">${when(u.startsAt)}</td></tr>`)}</table>` : html`<p class="muted">Nothing announced yet.</p>`}</div></div>
 <div class="panel"><h2>Recently posted</h2>${hist.length ? html`<table><tr><th>Game</th><th>Store</th><th>Posted</th><th></th></tr>${hist.map((h) => html`<tr><td>${h.upcoming ? '🔜 ' : ''}<a href="${h.url}" target="_blank" rel="noopener noreferrer">${h.title}</a></td><td>${h.store}</td><td class="muted">${when(h.at)}</td><td>${h.messageId ? html`<a href="${ctx.messageUrl(guild.id, h.channelId, h.messageId)}" target="_blank" rel="noopener noreferrer">jump ↗</a>` : ''}</td></tr>`)}</table>` : html`<p class="muted">Nothing posted yet.</p>`}</div>`;
     },
@@ -182,7 +182,7 @@ ${SECTIONS.map(([title, test]) => html`<div class="panel"><h2>${title}</h2>${row
 <td><form method="post" action="/g/${guild.id}/status/remove"><input type="hidden" name="csrf" value="${session.csrf}"><input type="hidden" name="id" value="${s.id}"><button class="btn small danger">Remove</button></form></td></tr>`; })}</table>` : html`<p class="muted">No game servers yet.</p>`}</div>
 <div class="cols"><div class="panel"><h2>Add a server</h2><form method="post" action="/g/${guild.id}/status/add" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}">
 <label>Name<input type="text" name="name" maxlength="60" required placeholder="ARK PvE"></label><label>Type<select name="type">${Object.keys(STATUS_TYPES).map((t) => html`<option value="${t}">${t}</option>`)}</select></label><label>Address<input type="text" name="address" required placeholder="host:port or URL"></label><button class="btn">Add</button></form>
-<p class="muted" style="margin-top:12px">a2s = Steam query port (ARK, most Steam servers) · palworld = REST API port 8212, password in the bot's .env as PALWORLD_ADMIN_PASSWORD · tcp = port check · http = URL check (Dune: Awakening is hosted by Funcom, so only http/tcp checks work).</p></div>
+<p class="muted mt12">a2s = Steam query port (ARK, most Steam servers) · palworld = REST API port 8212, password in the bot's .env as PALWORLD_ADMIN_PASSWORD · tcp = port check · http = URL check (Dune: Awakening is hosted by Funcom, so only http/tcp checks work).</p></div>
 <div class="panel"><h2>Panel</h2><form method="post" action="/g/${guild.id}/status/panel" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post (or re-post) the panel in<select name="channel">${channelsOf(guild).map((c) => html`<option value="${c.id}" ${c.name === (o.channel ?? 'server-status') ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post panel</button></form></div></div>`;
     },
 
@@ -198,7 +198,7 @@ ${SECTIONS.map(([title, test]) => html`<div class="panel"><h2>${title}</h2>${row
       const last = ctx.digest?.store?.data?.lastSent?.[guild.id];
       return html`<h1>Weekly <span class="glow">digest</span></h1><p class="sub">Every Sunday after 18:00 (America/New_York): the week's free games, Epic previews and feed posts with jump links. Last sent: ${when(last)}.</p>
 <div class="panel"><h2>Settings</h2>${rowsFor(guild, ['digest', 'digestchannel'], session.csrf, `/g/${guild.id}/settings?back=digest`)}
-<form method="post" action="/g/${guild.id}/digest/post" style="margin-top:14px"><input type="hidden" name="csrf" value="${session.csrf}"><button class="btn mag">Post it now</button></form></div>
+<form method="post" action="/g/${guild.id}/digest/post" class="mt14"><input type="hidden" name="csrf" value="${session.csrf}"><button class="btn mag">Post it now</button></form></div>
 <div class="panel"><h2>Preview</h2>${card ? html`<h3>${card.title}</h3><div>${md(card.description, namesOf(guild))}</div>` : html`<p class="muted">Nothing to report this week yet.</p>`}</div>`;
     },
 
@@ -219,7 +219,7 @@ ${SECTIONS.map(([title, test]) => html`<div class="panel"><h2>${title}</h2>${row
     async logs({ guild }) {
       const list = ctx.logbook?.list(guild.id, 100) ?? [];
       return html`<h1>Bot <span class="glow">logs</span></h1><p class="sub">The latest ${list.length} cards the bot sent to its log channels.${list.some((e) => e.posted === false) ? html` <span class="tag warn">some weren't delivered: check the log channel settings</span>` : ''}</p>
-<div class="panel">${list.length ? html`<table><tr><th>When</th><th>Channel</th><th>Entry</th></tr>${list.map((e) => html`<tr><td class="muted" style="white-space:nowrap">${when(e.at)}</td><td class="mono">#${e.channel}${e.posted === false ? html`<br><span class="tag warn" title="the channel is missing or the bot can't post there">not delivered</span>` : ''}</td><td><b>${e.title}</b><div>${md(e.description, namesOf(guild))}</div>${e.fields?.length ? html`<div class="muted">${e.fields.map((f, i) => html`${i ? ' · ' : ''}${f.name}: ${md(f.value, namesOf(guild))}`)}</div>` : ''}</td></tr>`)}</table>` : html`<p class="muted">Nothing logged yet.</p>`}</div>`;
+<div class="panel">${list.length ? html`<table><tr><th>When</th><th>Channel</th><th>Entry</th></tr>${list.map((e) => html`<tr><td class="muted nowrap">${when(e.at)}</td><td class="mono">#${e.channel}${e.posted === false ? html`<br><span class="tag warn" title="the channel is missing or the bot can't post there">not delivered</span>` : ''}</td><td><b>${e.title}</b><div>${md(e.description, namesOf(guild))}</div>${e.fields?.length ? html`<div class="muted">${e.fields.map((f, i) => html`${i ? ' · ' : ''}${f.name}: ${md(f.value, namesOf(guild))}`)}</div>` : ''}</td></tr>`)}</table>` : html`<p class="muted">Nothing logged yet.</p>`}</div>`;
     },
 
     async audit({ guild }) {
@@ -364,6 +364,18 @@ ${mine.length ? html`<div class="grid">${mine.map((g) => html`<a class="guild" h
   : html`<div class="panel"><p>No servers to manage. You need <b>Manage Server</b> (or Administrator) in a server where Outpost Head Bot is a member.</p></div>`}` });
   }
 
+  /**
+   * Is this POST from our own pages? The Origin header must be ours. Browsers send "Origin: null" for
+   * form posts from pages with a strict referrer policy, so then the browser's own Sec-Fetch-Site
+   * (same-origin) decides. Every form also carries a CSRF token, checked separately.
+   */
+  function sameSite(req) {
+    const o = req.headers.origin;
+    if (o && o !== 'null') return o === origin;
+    const site = req.headers['sec-fetch-site'];
+    return !site || site === 'same-origin' || site === 'none';
+  }
+
   // ---------------- router ----------------
   async function handle(req, res) {
     const url = new URL(req.url, origin);
@@ -377,8 +389,7 @@ ${mine.length ? html`<div class="grid">${mine.map((g) => html`<a class="guild" h
 
     const session = sessionOf(req);
     if (req.method === 'POST') {
-      const o = req.headers.origin;
-      if (o && o !== origin) return errorPage(res, 403, 'Cross-site request blocked.');
+      if (!sameSite(req)) return errorPage(res, 403, 'Cross-site request blocked.');
       if (!session) return redirect(res, '/');
       if (!lim.post.allow(session.user.id)) return errorPage(res, 429, 'Too many changes in a minute. Wait a moment.', session);
       const form = await readForm(req);

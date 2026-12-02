@@ -111,3 +111,6 @@ form.inline-form > label input, form.inline-form > label select { margin-top: 6p
 .dot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; }
 .dot.up { background: var(--lime); box-shadow: 0 0 10px var(--lime); } .dot.down { background: var(--red); box-shadow: 0 0 10px var(--red); } .dot.idle { background: var(--mute); }
 .pager { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; }
+
+/* spacing helpers (no inline styles: the CSP only allows this stylesheet) */
+.mt12{margin-top:12px}.mt14{margin-top:14px}.mt16{margin-top:16px}.mt18{margin-top:18px}.mt20{margin-top:20px}.nowrap{white-space:nowrap}
