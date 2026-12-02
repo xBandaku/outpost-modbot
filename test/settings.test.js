@@ -97,3 +97,18 @@ test('parseSetting: choices and channel lists', () => {
   assert.deepEqual(parseSetting(SETTABLE.raidchannels, '#hangout, #memes', guild), { value: ['hangout', 'memes'] });
   assert.match(parseSetting(SETTABLE.raidchannels, '#hangout #nope', guild).error, /No channel/);
 });
+
+test('list settings keep names with spaces: "Twitch Ping", "Hang Out", mixed with mentions and IDs', async () => {
+  const { parseSetting, listParts } = await import('../src/settings.js');
+  const roles = [{ id: '11111', name: 'Twitch Ping' }, { id: '22222', name: 'Admin' }, { id: '33333', name: 'Mod Team' }];
+  const channels = [{ id: '44444', name: 'Hang Out' }, { id: '55555', name: 'memes' }];
+  const coll = (list) => ({ find: (fn) => list.find(fn), get: (id) => list.find((x) => x.id === id) });
+  const guild = { roles: coll(roles), channels: coll(channels) };
+  assert.deepEqual(parseSetting({ type: 'roles' }, '@Twitch Ping @Admin', guild), { value: ['Twitch Ping', 'Admin'] });
+  assert.deepEqual(parseSetting({ type: 'roles' }, 'Admin Mod Team', guild), { value: ['Admin', 'Mod Team'] });
+  assert.deepEqual(parseSetting({ type: 'roles' }, '<@&33333>, Twitch Ping', guild), { value: ['Mod Team', 'Twitch Ping'] });
+  assert.deepEqual(parseSetting({ type: 'channels' }, '#Hang Out #memes', guild), { value: ['Hang Out', 'memes'] });
+  assert.deepEqual(parseSetting({ type: 'channels' }, '44444 55555', guild), { value: ['Hang Out', 'memes'] });
+  assert.match(parseSetting({ type: 'roles' }, 'Admin Nope', guild).error, /No role Nope/);
+  assert.deepEqual(listParts('a, b', coll([]), '@'), ['a', 'b']);
+});

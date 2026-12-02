@@ -179,6 +179,29 @@ export const SETTABLE = {
 };
 
 /**
+ * Splits a typed list of channels or roles into items without breaking names that contain spaces
+ * ("Hang Out", "Twitch Ping"). Mentions and IDs are always separate items; commas separate names;
+ * otherwise words are joined back together whenever they form an existing name.
+ */
+export function listParts(text, collection, sigil) {
+  const items = [];
+  const known = (name) => !!collection?.find?.((x) => x.name?.toLowerCase() === name.replace(new RegExp(`^\\${sigil}`), '').toLowerCase());
+  const rest = text.replace(/<[#@]&?\d+>|\b\d{15,}\b/g, (m) => { items.push(m); return ','; });
+  for (const chunk of rest.split(',').map((c) => c.trim()).filter(Boolean)) {
+    if (known(chunk)) { items.push(chunk); continue; }
+    // No commas: take the longest run of words that is a real name, then continue after it.
+    const words = chunk.split(/\s+/);
+    for (let i = 0; i < words.length;) {
+      let j = words.length;
+      while (j > i + 1 && !known(words.slice(i, j).join(' '))) j--;
+      items.push(words.slice(i, j).join(' '));
+      i = j;
+    }
+  }
+  return items;
+}
+
+/**
  * Turns what someone typed into a value to store. Channels and roles are stored by name (features find
  * them by name), so a mention is turned into that channel's or role's current name.
  * Returns { value } or { error }.
@@ -207,7 +230,7 @@ export function parseSetting(def, raw, guild) {
     }
     case 'channels': {
       const names = [];
-      for (const part of text.split(/[\s,]+/).filter(Boolean)) {
+      for (const part of listParts(text, guild.channels, '#')) {
         const r = parseSetting({ type: 'channel' }, part, guild);
         if (r.error) return r;
         names.push(r.value);
@@ -216,7 +239,7 @@ export function parseSetting(def, raw, guild) {
     }
     case 'role':
     case 'roles': {
-      const parts = def.type === 'roles' ? text.split(/[\s,]+/).filter(Boolean) : [text];
+      const parts = def.type === 'roles' ? listParts(text, guild.roles, '@') : [text];
       const names = [];
       for (const part of parts) {
         const id = /^<@&(\d+)>$/.exec(part)?.[1] ?? (/^\d{5,}$/.test(part) ? part : null);
