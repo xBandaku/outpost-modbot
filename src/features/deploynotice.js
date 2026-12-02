@@ -27,12 +27,57 @@ export async function currentDeploy({ root, env = process.env, exec = run } = {}
   return { commit, subject, version };
 }
 
-/** Commits between two versions, newest first (as "abc1234 subject"), or [] when git can't tell. */
+/**
+ * What a commit message says changed: its bullet lines (wrapped lines joined), else its first paragraph.
+ * The Co-Authored-By trailer is dropped; at most `maxLines` lines, each cut at `maxLen`.
+ */
+export function changeLines(body, { maxLines = 6, maxLen = 160 } = {}) {
+  const paragraphs = String(body ?? '').replace(/\r/g, '').split(/\n\s*\n/)
+    .map((p) => p.split('\n').filter((l) => !/^co-authored-by:/i.test(l.trim())).join('\n')).filter((p) => p.trim());
+  const text = paragraphs.join('\n');
+  const hasBullets = /^\s*[-*]\s/m.test(text);
+  let lines;
+  if (hasBullets) {
+    lines = [];
+    for (const raw of text.split('\n')) {
+      if (!raw.trim()) continue;
+      if (/^\s*[-*]\s/.test(raw)) lines.push(raw.replace(/^\s*[-*]\s+/, '').trim());
+      else if (lines.length && /^\s+\S/.test(raw)) lines[lines.length - 1] += ` ${raw.trim()}`; // a wrapped bullet
+      // anything else is a label such as "Security" or an intro line: skipped
+    }
+  } else {
+    // Prose: one line per sentence.
+    lines = paragraphs[0] ? paragraphs[0].split('\n').map((l) => l.trim()).join(' ').split(/(?<=[.!?])\s+/) : [];
+  }
+  return lines.slice(0, maxLines).map((l) => (l.length > maxLen ? `${l.slice(0, maxLen - 1).trimEnd()}…` : l));
+}
+
+/** "• `abc1234` **Subject**" with that commit's changes underneath; cut at a whole commit when too long. */
+export function commitList(commits, max = 2800) {
+  let text = '';
+  for (const c of commits) {
+    const block = `• \`${c.hash}\` **${c.subject}**${c.changes.map((l) => `\n   ◦ ${l}`).join('')}`;
+    if (text.length + block.length + 1 > max) return text ? `${text}\n…` : block.slice(0, max);
+    text += `${text ? '\n' : ''}${block}`;
+  }
+  return text;
+}
+
+/**
+ * Commits between two versions, newest first, as [{ hash, subject, changes: [string] }], or [] when git can't tell.
+ * Merge commits are skipped: they only say "Merge branch", while the commits behind them say what changed.
+ */
 export async function commitsBetween(root, from, to, { exec = run, max = 10 } = {}) {
   if (!from || !to || from === to) return [];
   try {
-    const { stdout } = await exec('git', ['log', '--format=%h %s', `-${max + 1}`, `${from}..${to}`], { cwd: root, timeout: 5000 });
-    return stdout.trim().split('\n').filter(Boolean);
+    const { stdout } = await exec('git', ['log', '--no-merges', '--format=%h%x1f%s%x1f%b%x1e', `-${max + 1}`, `${from}..${to}`], { cwd: root, timeout: 5000 });
+    if (!stdout.includes('\x1e')) { // plain "abc1234 subject" lines
+      return stdout.trim().split('\n').filter(Boolean).map((l) => ({ hash: l.slice(0, 7), subject: l.slice(8), changes: [] }));
+    }
+    return stdout.split('\x1e').map((r) => r.replace(/^\s*\n/, '')).filter((r) => r.trim()).map((r) => {
+      const [hash, subject, body] = r.split('\x1f');
+      return { hash: hash.trim(), subject: (subject ?? '').trim(), changes: changeLines(body) };
+    });
   } catch {
     return []; // the old commit isn't known here (history rewritten, shallow clone)
   }
@@ -121,7 +166,7 @@ export function setupDeployNotice(ctx, { root = dirname(ctx.dataDir), exec = run
       kind: 'create', title: `🚀 Updated to ${short ? `\`${short}\`` : `v${info.version}`}`,
       summary: `${info.subject ? `**${info.subject}**` : 'The bot restarted on new code.'}${info.version && info.version !== prev.version ? `\nVersion **${prev.version ?? '?'} → ${info.version}**` : ''}`,
       details: [
-        commits.length ? `**New since \`${String(prev.commit ?? '').slice(0, 7) || '?'}\`:**\n${commits.slice(0, 10).map((c) => `• \`${c.slice(0, 7)}\` ${c.slice(8)}`).join('\n')}${more ? '\n…and more' : ''}` : null,
+        commits.length ? `**New since \`${String(prev.commit ?? '').slice(0, 7) || '?'}\`:**\n${commitList(commits.slice(0, 10), 2800)}${more ? '\n…and more' : ''}` : null,
         ghLine(),
       ].filter(Boolean),
       footer: 'Posted once after each update',

@@ -67,3 +67,28 @@ test('a channel setting pointing at a missing channel is flagged', async () => {
   assert.match(w.logged[0].card.description, /\*\*nope\*\* \(no such channel\)/);
   assert.equal(w.logged[0].card.fields.find((f) => f.name === 'Via').value, 'Dashboard');
 });
+
+test('swapping a channel name for that same channel\'s ID posts no card and stays out of !settingslog', async () => {
+  const w = world();
+  w.ctx.settings.set('g', 'suggestions.channel', 'suggestions', { by: 'u1', source: '!set' });
+  await new Promise((r) => setTimeout(r, 10));
+  const before = w.logged.length;
+  w.ctx.settings.set('g', 'suggestions.channel', '502', { by: 'u1', source: '!fixchannels' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(w.logged.length, before, 'no "Suggestions → Suggestions" card');
+  assert.equal(w.ctx.settingsAudit.list('g').length, 1, 'the cosmetic swap is not listed as a change');
+  assert.equal(w.ctx.settingsAudit.store.data.entries.at(-1).cosmetic, true, 'but it is still recorded');
+  w.ctx.settings.set('g', 'suggestions.channel', '501', { by: 'u1', source: '!set' });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(w.logged.length, before + 1, 'a real change to another channel still posts');
+});
+
+test('long before/after values stack on separate lines', async () => {
+  const w = world();
+  w.ctx.settings.set('g', 'prefix', 'x'.repeat(3), { by: 'u1', source: '!set' });
+  w.ctx.settings.set('g', 'welcome.message', 'a'.repeat(60), { by: 'u1', source: '!set' });
+  w.ctx.settings.set('g', 'welcome.message', 'b'.repeat(60), { by: 'u1', source: '!set' });
+  await new Promise((r) => setTimeout(r, 10));
+  const last = w.logged.at(-1).card.description ?? '';
+  assert.match(last, /changed\n\*\*Before:\*\*/);
+});

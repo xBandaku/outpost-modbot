@@ -23,11 +23,13 @@ export function setupSettingsAudit(ctx) {
       setting: nameOf(change.path), path: change.path, old: change.old ?? null, value: change.value ?? null, reset: !!change.reset,
       channelId: change.channelId ?? null, // where the command was typed (not set for the dashboard)
     };
+    const guild = client.guilds?.get?.(change.guildId);
+    // A name swapped for the ID of the same channel/role (!fixchannels) changes nothing a person would notice.
+    entry.cosmetic = !!guild && sameTarget(guild, SETTABLE[entry.setting], entry.old, entry.value);
     store.data.entries.push(entry);
     if (store.data.entries.length > KEEP) store.data.entries.splice(0, store.data.entries.length - KEEP);
     store.save();
-    const guild = client.guilds?.get?.(change.guildId);
-    if (guild && ctx.log) {
+    if (guild && ctx.log && !entry.cosmetic) {
       ctx.withGuild(guild, async () => ctx.log(guild, config.channels.modLog, ctx.card({
         kind: 'info', title: '⚙️ Setting changed', author: entry.by ? await Promise.resolve(ctx.resolveUser?.(guild, entry.by)).catch(() => undefined) : undefined, // no avatar beats no log
         ...describeChange(guild, entry),
@@ -47,6 +49,17 @@ export function setupSettingsAudit(ctx) {
     });
     const missing = missingPerms(p, SEND_NEEDS, P);
     return missing.length ? missing : null;
+  }
+
+  /** Do two stored values point at the same channel(s) or role(s)? (One may be an older name, the other an ID.) */
+  function sameTarget(guild, def, a, b) {
+    const find = def?.type === 'channel' || def?.type === 'channels' ? (x) => ctx.findChannel(guild, x)?.id
+      : def?.type === 'role' || def?.type === 'roles' ? (x) => ctx.findRole(guild, x)?.id : null;
+    if (!find || a === undefined || a === null || b === undefined || b === null) return false;
+    const ids = (v) => [].concat(v).map(find);
+    const x = ids(a);
+    const y = ids(b);
+    return x.length === y.length && x.length > 0 && x.every(Boolean) && JSON.stringify([...x].sort()) === JSON.stringify([...y].sort()) && JSON.stringify([].concat(a)) !== JSON.stringify([].concat(b));
   }
 
   /** A value the way an admin wants to read it: channels and roles as clickable links, the rest as text. */
@@ -75,8 +88,12 @@ export function setupSettingsAudit(ctx) {
       else if (ch) details.push(`✅ The bot can post in <#${ch.id}>.`);
     }
     const via = entry.source === 'dashboard' ? 'Dashboard' : entry.source;
+    // Short values read best on one line; long ones (role or channel lists) stack so neither side gets lost.
+    const long = was.length + now.length > 70;
     return {
-      summary: `\`${entry.setting}\` changed: ${was} → ${now}`,
+      summary: long ? `\`${entry.setting}\` changed
+**Before:** ${was}
+**After:** ${now}` : `\`${entry.setting}\` changed: ${was} → ${now}`,
       details,
       fields: [['By', entry.by ? `<@${entry.by}>` : 'unknown'], ['Via', via], entry.channelId ? ['Typed in', `<#${entry.channelId}>`] : null],
       footer: `${entry.by ? `User ID ${entry.by} · ` : ''}setting: ${entry.path}`,
@@ -84,7 +101,7 @@ export function setupSettingsAudit(ctx) {
   }
 
   ctx.settings?.onChange?.(record);
-  const list = (guildId, limit = 50) => store.data.entries.filter((e) => e.guildId === guildId).slice(-limit).reverse();
+  const list = (guildId, limit = 50) => store.data.entries.filter((e) => e.guildId === guildId && !e.cosmetic).slice(-limit).reverse();
   ctx.settingsAudit = { store, record, list };
 
   ctx.command({

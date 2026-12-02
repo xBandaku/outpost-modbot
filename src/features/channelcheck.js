@@ -59,6 +59,16 @@ export function setupChannelCheck(ctx) {
           ctx.settings.set(guild.id, SETTABLE[f.key].path, f.to, { by: message.author?.id, channelId: message.channelId, source: '!fixchannels' });
         }
       }
+      if (apply && scan.fixable.length) {
+        // One summary card instead of a "Counting → Counting" card per setting.
+        await ctx.log(guild, config.channels.modLog, ctx.card({
+          kind: 'update', title: '🔧 Channel settings switched to IDs',
+          author: message.author?.id ? await Promise.resolve(ctx.resolveUser?.(guild, message.author.id)).catch(() => undefined) : undefined,
+          summary: `**${scan.fixable.length}** setting${scan.fixable.length === 1 ? '' : 's'} now point at their channels by ID, so renaming a channel can't break them.`,
+          details: scan.fixable.map((f) => `\`${f.key}\` → ${[].concat(f.to).map((id) => `<#${id}>`).join(', ')}`),
+          footer: `Run by ${message.author?.id ?? 'unknown'} · !fixchannels`,
+        }));
+      }
       const lines = [];
       for (const f of scan.fixable) {
         const to = [].concat(f.to).map((id) => `<#${id}>`).join(', ');
