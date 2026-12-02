@@ -65,6 +65,16 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
       // Older settings hold a name: still matched, so existing servers keep working.
       return guild.channels.find((c) => c.name?.toLowerCase() === wanted && !NOT_POSTABLE.has(c.type));
     },
+    /** Does a stored channel setting (an ID, or an older name) point at this channel? */
+    isChannelRef(channel, ref) {
+      if (!channel || ref === undefined || ref === null || ref === '') return false;
+      const r = String(ref).trim().replace(/^<#(\d+)>$/, '$1').toLowerCase();
+      return r === String(channel.id) || r === String(channel.name ?? '').toLowerCase();
+    },
+    /** Is this channel in a list of stored channel settings? */
+    inChannelList(channel, list) {
+      return (list ?? []).some((ref) => ctx.isChannelRef(channel, ref));
+    },
     /** How to show a stored channel setting (an ID or a name) in a message: a clickable mention if it resolves. */
     channelLabel(guild, ref) {
       const ch = guild && ctx.findChannel(guild, ref);

@@ -19,15 +19,15 @@ export function setupLogging(ctx) {
   const routed = (guild, category, fallback) => ctx.logTo(guild, category, LOG_FALLBACK[category] ? ctx.logTo(guild, LOG_FALLBACK[category], fallback) : fallback);
   ctx.logRouted = routed;
   const ignored = (guild, channelId) => {
-    const name = guild.channels.get(channelId)?.name?.toLowerCase();
-    if (!name) return false;
+    const channel = guild.channels.get(channelId);
+    if (!channel) return false;
     // The bot's own log channels are always skipped, whatever they're called: logging edits made in
     // "Moderation Logs" to "Message Logs" is just noise.
     const logChannels = [
       ...(config.logging?.ignoreChannels ?? []), ...Object.values(config.logging?.routes ?? {}),
       config.logging?.channel, config.logging?.messageChannel, config.channels?.modLog, config.channels?.automodLog,
     ];
-    return logChannels.some((n) => typeof n === 'string' && n.toLowerCase() === name);
+    return logChannels.some((ref) => typeof ref === 'string' && ctx.isChannelRef(channel, ref));
   };
   ctx.logIgnored = ignored;
 

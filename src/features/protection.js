@@ -31,7 +31,7 @@ export function setupProtection(ctx) {
     if (ctx.parseCommand(message.content)?.name === 'honeypot') return; // staff setting it up
     try {
       const guild = message.guild ?? (await message.resolveGuild());
-      if (guild.channels.get(message.channelId)?.name?.toLowerCase() !== hp.channel?.toLowerCase()) return;
+      if (!ctx.isChannelRef(guild.channels.get(message.channelId) ?? { id: message.channelId }, hp.channel)) return;
       const member = message.member ?? (await guild.members.resolve(message.author.id).catch(() => null));
       if (!member || ctx.isExempt(member)) return; // staff testing it are left alone
 

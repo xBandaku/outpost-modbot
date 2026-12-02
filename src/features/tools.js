@@ -60,12 +60,11 @@ export function setupTools(ctx, { configPath }) {
    * minus the bot's own log channels. Private and staff channels are left alone.
    */
   function publicChannels(guild) {
-    const logNames = new Set([config.channels?.modLog, config.channels?.automodLog, config.logging?.channel, config.logging?.messageChannel, ...Object.values(config.logging?.routes ?? {})]
-      .filter(Boolean).map((n) => String(n).toLowerCase()));
+    const logRefs = [config.channels?.modLog, config.channels?.automodLog, config.logging?.channel, config.logging?.messageChannel, ...Object.values(config.logging?.routes ?? {})].filter(Boolean);
     const out = [];
     for (const ch of guild.channels.values?.() ?? []) {
       if (![0, 5].includes(ch.type) || !ch.permissionOverwrites) continue; // text and announcement channels
-      if (logNames.has(String(ch.name).toLowerCase())) continue;
+      if (ctx.inChannelList(ch, logRefs)) continue;
       const everyone = ch.permissionOverwrites.cache.get(guild.id);
       const denied = BigInt(everyone?.deny?.bitfield ?? 0n);
       if ((denied & P.ViewChannel) || (denied & P.SendMessages)) continue; // hidden or already read-only
