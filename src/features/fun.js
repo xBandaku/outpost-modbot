@@ -69,7 +69,8 @@ export function setupFun(ctx) {
     const starLocks = new Map(); // message id -> tail of its queue
 
     client.on(Events.MessageReactionAdd, async (p) => {
-      if (!sameEmoji(p.emoji?.name, star.emoji) || !p.reaction?.guildId) return;
+      // star.enabled is read per server here: `!set starboardon off` in one server must stop it there.
+      if (!star.enabled || !sameEmoji(p.emoji?.name, star.emoji) || !p.reaction?.guildId) return;
       const guild = client.guilds.get(p.reaction.guildId);
       const board = guild && ctx.findChannel(guild, star.channel);
       if (!board || p.channelId === board.id) return;

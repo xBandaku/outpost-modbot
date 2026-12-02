@@ -26,3 +26,17 @@ test('logTo: a category goes to its channel when it exists, else the fallback ch
   assert.equal(routed('emojis', 'logs'), 'logs', 'a missing channel falls back to the default');
   assert.equal(routed('voice', 'logs'), 'logs');
 });
+
+test('message logging skips every log channel the bot uses, whatever it is called', async () => {
+  const { setupLogging } = await import('../src/features/logging.js');
+  const channels = new Map([['1', { id: '1', name: 'Moderation Logs' }], ['2', { id: '2', name: 'Voice Logs' }], ['3', { id: '3', name: 'general' }]]);
+  channels.find = (fn) => [...channels.values()].find(fn);
+  const config = { prefix: '!', roles: { exempt: [] }, channels: { modLog: 'moderation logs', automodLog: 'automod-log' },
+    logging: { enabled: true, messages: true, routes: { voice: 'Voice Logs' }, ignoreChannels: [] } };
+  const ctx = createContext({ client: { on() {}, guilds: new Map() }, config, dataDir: mkdtempSync(join(tmpdir(), 'modbot-lr-')) });
+  setupLogging(ctx);
+  const guild = { channels };
+  assert.equal(ctx.logIgnored(guild, '1'), true, 'mod log, matched ignoring case');
+  assert.equal(ctx.logIgnored(guild, '2'), true, 'a routed log channel');
+  assert.equal(ctx.logIgnored(guild, '3'), false, 'normal chat is still logged');
+});
