@@ -82,7 +82,7 @@ export function setupDebug(ctx) {
           const fallback = config.logging?.channel ?? config.channels.modLog;
           const where = ctx.logRouted?.(guild, cat, fallback) ?? ctx.logTo(guild, cat, LOG_FALLBACK[cat] ? ctx.logTo(guild, LOG_FALLBACK[cat], fallback) : fallback);
           const sent = await ctx.log(guild, where, ctx.card({ kind: 'info', title: `🧪 Test: ${cat} log`, summary: `This is where **${cat}** logs go. Sent by <@${message.author.id}> with \`${config.prefix}debug log\`.` }));
-          return message.reply(sent ? `🧪 Sent a test **${cat}** card to #${where}.` : `⚠️ Couldn't post in #${where}: missing channel or permission.`);
+          return message.reply(sent ? `🧪 Sent a test **${cat}** card to ${ctx.channelLabel(guild, where)}.` : `⚠️ Couldn't post in ${ctx.channelLabel(guild, where)}: missing channel or permission.`);
         }
         case 'star': {
           if (!/^\d{15,}$/.test(rest[0] ?? '')) return message.reply(`Usage: \`${config.prefix}debug star <messageId> [#channel]\` (right-click a message → Copy ID).`);
@@ -91,7 +91,7 @@ export function setupDebug(ctx) {
           if (!msg) return message.reply('I couldn\'t fetch that message (wrong channel?).');
           const sb = config.starboard ?? {};
           const n = ctx.starCount?.(msg, sb.emoji) ?? 0;
-          return message.reply(`${sb.emoji ?? '⭐'} **${n}** on that message · threshold **${sb.threshold}** · starboard ${sb.enabled ? 'on' : 'off'} → #${sb.channel} ${ctx.findChannel(guild, sb.channel ?? '') ? '✅' : '❌ (no such channel)'}`);
+          return message.reply(`${sb.emoji ?? '⭐'} **${n}** on that message · threshold **${sb.threshold}** · starboard ${sb.enabled ? 'on' : 'off'} → ${ctx.channelLabel(guild, sb.channel)} ${ctx.findChannel(guild, sb.channel ?? '') ? '✅' : '❌ (no such channel)'}`);
         }
         case 'modmail': {
           const mm = config.modmail ?? {};

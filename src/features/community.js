@@ -197,7 +197,7 @@ export function setupCommunity(ctx, { now: clock = () => Date.now() } = {}) {
       const c = counting();
       const ch = ctx.findChannel(guild, c.channel);
       const s = store.data.counting[guild.id] ?? { count: 0, best: 0 };
-      if (!ch) return message.reply(`There's no #${c.channel} channel yet. Create one and start at 1, or pick one with \`${config.prefix}set countingchannel #channel\`.`);
+      if (!ch) return message.reply(`There's no ${ctx.channelLabel(guild, c.channel)} channel yet. Create one and start at 1, or pick one with \`${config.prefix}set countingchannel #channel\`.`);
       await message.reply(`🔢 The count in <#${ch.id}> is **${s.count}** (next: **${s.count + 1}**). Record: **${s.best ?? s.count}**.`);
     },
   });

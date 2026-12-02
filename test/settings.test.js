@@ -44,11 +44,11 @@ test('guildIdOf finds the server in event arguments', () => {
 
 test('parseSetting turns mentions and words into stored values', () => {
   const guild = {
-    channels: { get: (id) => (id === '111111' ? { name: 'mod-log' } : null), find: (fn) => [{ name: 'mod-log' }].find(fn) },
+    channels: { get: (id) => (id === '111111' ? { id: '111111', name: 'mod-log' } : null), find: (fn) => [{ id: '111111', name: 'mod-log' }].find(fn) },
     roles: { get: (id) => (id === '222222' ? { name: 'Staff' } : null), find: (fn) => [{ name: 'Staff' }, { name: 'Admin' }].find(fn) },
   };
-  assert.deepEqual(parseSetting(SETTABLE.modlog, '<#111111>', guild), { value: 'mod-log' });
-  assert.deepEqual(parseSetting(SETTABLE.modlog, '#mod-log', guild), { value: 'mod-log' });
+  assert.deepEqual(parseSetting(SETTABLE.modlog, '<#111111>', guild), { value: '111111' });
+  assert.deepEqual(parseSetting(SETTABLE.modlog, '#mod-log', guild), { value: '111111' });
   assert.match(parseSetting(SETTABLE.modlog, '#nope', guild).error, /No channel/);
   assert.deepEqual(parseSetting(SETTABLE.staffroles, '<@&222222> Admin', guild), { value: ['Staff', 'Admin'] });
   assert.deepEqual(parseSetting(SETTABLE.verification, 'off', guild), { value: false });
@@ -91,10 +91,10 @@ test('modmail: someone in two servers is asked which one, and their first messag
 });
 
 test('parseSetting: choices and channel lists', () => {
-  const guild = { channels: { get: () => null, find: (fn) => [{ name: 'hangout' }, { name: 'memes' }].find(fn) }, roles: { get: () => null, find: () => null } };
+  const guild = { channels: { get: () => null, find: (fn) => [{ id: '44444', name: 'hangout' }, { id: '55555', name: 'memes' }].find(fn) }, roles: { get: () => null, find: () => null } };
   assert.deepEqual(parseSetting(SETTABLE.honeypotaction, 'Kick', guild), { value: 'kick' });
   assert.match(parseSetting(SETTABLE.honeypotaction, 'explode', guild).error, /ban, kick, timeout/);
-  assert.deepEqual(parseSetting(SETTABLE.raidchannels, '#hangout, #memes', guild), { value: ['hangout', 'memes'] });
+  assert.deepEqual(parseSetting(SETTABLE.raidchannels, '#hangout, #memes', guild), { value: ['44444', '55555'] });
   assert.match(parseSetting(SETTABLE.raidchannels, '#hangout #nope', guild).error, /No channel/);
 });
 
@@ -107,8 +107,8 @@ test('list settings keep names with spaces: "Twitch Ping", "Hang Out", mixed wit
   assert.deepEqual(parseSetting({ type: 'roles' }, '@Twitch Ping @Admin', guild), { value: ['Twitch Ping', 'Admin'] });
   assert.deepEqual(parseSetting({ type: 'roles' }, 'Admin Mod Team', guild), { value: ['Admin', 'Mod Team'] });
   assert.deepEqual(parseSetting({ type: 'roles' }, '<@&33333>, Twitch Ping', guild), { value: ['Mod Team', 'Twitch Ping'] });
-  assert.deepEqual(parseSetting({ type: 'channels' }, '#Hang Out #memes', guild), { value: ['Hang Out', 'memes'] });
-  assert.deepEqual(parseSetting({ type: 'channels' }, '44444 55555', guild), { value: ['Hang Out', 'memes'] });
+  assert.deepEqual(parseSetting({ type: 'channels' }, '#Hang Out #memes', guild), { value: ['44444', '55555'] });
+  assert.deepEqual(parseSetting({ type: 'channels' }, '44444 55555', guild), { value: ['44444', '55555'] });
   assert.match(parseSetting({ type: 'roles' }, 'Admin Nope', guild).error, /No role Nope/);
   assert.deepEqual(listParts('a, b', coll([]), '@'), ['a', 'b']);
 });

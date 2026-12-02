@@ -49,7 +49,9 @@ test('channel names never resolve to a voice channel or category with the same n
   assert.equal(ctx.findChannel(guild, 'general'), undefined, 'the voice channel "General" is not a #general');
   assert.equal(ctx.findChannel(guild, 'Logs').id, '3', 'the text channel, not the category');
   assert.match(parseSetting({ type: 'channel' }, 'General', guild).error, /No channel/);
-  assert.deepEqual(parseSetting({ type: 'channel' }, 'logs', guild), { value: 'logs' });
+  assert.equal(ctx.findChannel(guild, '3').name, 'logs', 'an ID resolves exactly');
+  assert.equal(ctx.findChannel(guild, '1'), undefined, 'a voice channel ID is not postable');
+  assert.deepEqual(parseSetting({ type: 'channel' }, 'logs', guild), { value: '3' });
 });
 
 test('message delete/edit cards name the channel and author and carry the IDs; deletes list attachments', async () => {

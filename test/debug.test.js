@@ -39,7 +39,7 @@ test('!debug config shows the effective value; channel resolves names with space
   assert.match(w.replies.at(-1), /"id": "55555"/);
   await w.run(['log', 'voice']);
   assert.equal(w.sent[0][0], '55555', 'posted in Voice Logs');
-  assert.match(w.replies.at(-1), /test \*\*voice\*\* card to #Voice Logs/);
+  assert.match(w.replies.at(-1), /test \*\*voice\*\* card to <#55555>/);
   await w.run(['log', 'nonsense']);
   assert.match(w.replies.at(-1), /Pick one:/);
 });

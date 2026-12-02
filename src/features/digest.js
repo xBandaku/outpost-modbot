@@ -76,13 +76,13 @@ export function setupDigest(ctx, { now: clock = () => Date.now() } = {}) {
     run: async ({ message, guild, args }) => {
       if (args[0]?.toLowerCase() === 'post') {
         const channel = channelFor(guild);
-        if (!channel) return message.reply(`No digest channel. Set \`digest.channel\` or create #${config.freeGames?.channel ?? 'free-games'}.`);
+        if (!channel) return message.reply(`No digest channel. Set \`digest.channel\` or create ${ctx.channelLabel(guild, config.freeGames?.channel ?? 'free-games')}.`);
         return message.reply((await sendFor(guild)) ? `🗞️ Digest posted in <#${channel.id}>.` : 'Nothing happened this week, so there is no digest to post.');
       }
       const card = build(guild);
       if (!card) return message.reply('Nothing happened this week, so the digest would be empty (it is skipped then).');
       const day = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][opts.weekday] ?? '?';
-      return message.reply({ content: `Preview. It posts every **${day} after ${opts.hour}:00** in #${channelFor(guild)?.name ?? '(no channel)'}${opts.enabled ? '' : ' (currently off)'}.`, embeds: [card] });
+      return message.reply({ content: `Preview. It posts every **${day} after ${opts.hour}:00** in ${channelFor(guild) ? `<#${channelFor(guild).id}>` : '(no channel)'}${opts.enabled ? '' : ' (currently off)'}.`, embeds: [card] });
     },
   });
 }

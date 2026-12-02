@@ -48,7 +48,9 @@ export function planAutoSetup(snapshot, get) {
   const found = {};
   const propose = (setting, value, display, why) => {
     const now = get(setting);
-    const same = Array.isArray(value) ? JSON.stringify([...(now ?? [])].sort()) === JSON.stringify([...value].sort()) : now === value;
+    // A channel setting may still hold the channel's name from before IDs were stored: same channel, nothing to change.
+    const sameChannel = typeof now === 'string' && textChannels.some((c) => c.id === value && (c.id === now || c.name === now));
+    const same = sameChannel || (Array.isArray(value) ? JSON.stringify([...(now ?? [])].sort()) === JSON.stringify([...value].sort()) : now === value);
     if (!same) changes.push({ setting, value, display, why });
   };
 
@@ -58,11 +60,11 @@ export function planAutoSetup(snapshot, get) {
     taken.add(ch.id);
     found[setting] = ch;
     const action = { ban: 'banned', kick: 'kicked', timeout: 'timed out' }[get('honeypotaction') ?? 'ban'] ?? 'banned';
-    propose(setting, ch.name, `#${ch.name}`, setting === 'honeypotchannel' ? `${why}: ⚠️ anyone who posts there gets ${action}` : why);
+    propose(setting, ch.id, `#${ch.name}`, setting === 'honeypotchannel' ? `${why}: ⚠️ anyone who posts there gets ${action}` : why);
   }
-  if (!found.goodbye && found.welcome) propose('goodbye', found.welcome.name, `#${found.welcome.name}`, 'goodbyes in the welcome channel (no goodbye channel found)');
+  if (!found.goodbye && found.welcome) propose('goodbye', found.welcome.id, `#${found.welcome.name}`, 'goodbyes in the welcome channel (no goodbye channel found)');
   for (const [setting, label] of [['modlog', 'mod log'], ['automodlog', 'automod log'], ['messagelog', 'message log']]) {
-    if (!found[setting] && !textChannels.some((c) => c.name === get(setting))) notes.push(`No ${label} channel yet: \`!setup\` can create a private #${get(setting) ?? setting} for staff.`);
+    if (!found[setting] && !textChannels.some((c) => c.id === get(setting) || c.name === get(setting))) notes.push(`No ${label} channel yet: \`!setup\` can create a private channel for staff.`);
   }
 
   const roles = (snapshot.roles ?? []).filter((r) => !r.managed && !snapshot.botRoleIds?.includes(r.id) && r.name !== '@everyone');

@@ -60,7 +60,7 @@ export function setupSuggestions(ctx, { now: clock = () => Date.now() } = {}) {
       const text = args.join(' ').trim().slice(0, 1500);
       if (text.length < 5) return message.reply(`Usage: \`${config.prefix}suggest <your idea>\` (at least a few words).`);
       const channel = ctx.findChannel(guild, o.channel);
-      if (!channel) return message.reply(`There's no #${o.channel} channel yet. Staff can create one, or pick one with \`${config.prefix}set suggestionschannel #channel\`.`);
+      if (!channel) return message.reply(`There's no ${ctx.channelLabel(guild, o.channel)} channel yet. Staff can create one, or pick one with \`${config.prefix}set suggestionschannel #channel\`.`);
       const key = `${guild.id}:${message.author.id}`;
       const wait = o.cooldownSeconds * 1000 - (clock() - (last.get(key) ?? 0));
       if (wait > 0 && !ctx.isExempt?.(message.member)) return message.reply(`You can suggest again in ${Math.ceil(wait / 1000)}s.`);

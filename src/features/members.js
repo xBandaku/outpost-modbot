@@ -68,7 +68,7 @@ export function setupMembers(ctx) {
   async function sendWelcome(member) {
     const { guild } = member;
     const channel = ctx.findChannel(guild, config.welcome.channel);
-    if (!channel) return console.warn(`[welcome] #${config.welcome.channel} not found`);
+    if (!channel) return console.warn(`[welcome] channel ${config.welcome.channel} not found`);
     const text = formatWelcome(config.welcome.message, {
       userId: member.id, username: member.user.username, server: guild.name,
       count: guild.memberCount, rulesChannelId: ctx.findChannel(guild, config.welcome.rulesChannel)?.id,

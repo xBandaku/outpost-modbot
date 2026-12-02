@@ -229,7 +229,8 @@ export function parseSetting(def, raw, guild) {
       const id = /^<#(\d+)>$/.exec(text)?.[1] ?? (/^\d{5,}$/.test(text) ? text : null);
       // By name, only channels that hold messages: "General" must not pick the voice channel of that name.
       const ch = id ? guild.channels.get(id) : guild.channels.find((c) => c.name?.toLowerCase() === text.replace(/^#/, '').toLowerCase() && ![2, 4, 13].includes(c.type));
-      return ch ? { value: ch.name } : { error: `No channel ${text}.` };
+      // Store the ID, not the name: a rename or a same-named channel can't send posts to the wrong place.
+      return ch ? { value: ch.id } : { error: `No channel ${text}.` };
     }
     case 'choice': {
       const pick = def.choices.find((c) => c === text.toLowerCase());

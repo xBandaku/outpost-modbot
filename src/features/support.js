@@ -41,7 +41,7 @@ export function setupSupport(ctx) {
 
   async function openModmail(user, guild) {
     const channel = guild && ctx.findChannel(guild, config.modmail.channel);
-    if (!channel) throw new Error(`#${config.modmail.channel} not found`);
+    if (!channel) throw new Error(`${ctx.channelLabel(guild, config.modmail.channel)} not found`);
     const thread = await channel.threads.create({ name: `📬 ${safeName(user.username)}`, type: ChannelType.PublicThread, autoArchiveDuration: 10080 });
     const member = await guild.members.resolve(user.id).catch(() => null);
     const intro = await client.channels.send(thread.id, {
@@ -49,7 +49,7 @@ export function setupSupport(ctx) {
       embeds: [ctx.card({
         kind: 'info', title: '📬 New modmail', author: user,
         summary: `<@${user.id}> messaged the staff team.${member ? '' : ' ⚠️ They are **not** in the server.'}`,
-        details: [`💬 Type here to reply: your message is sent to them as **${guild.name} staff**.`, '🤫 Lines starting with `//` stay private to staff.', `✅ \`${config.prefix}close [reason]\` or react ${CLOSE} when you're done. A transcript goes to #${config.modmail.channel}.`],
+        details: [`💬 Type here to reply: your message is sent to them as **${guild.name} staff**.`, '🤫 Lines starting with `//` stay private to staff.', `✅ \`${config.prefix}close [reason]\` or react ${CLOSE} when you're done. A transcript goes to <#${channel.id}>.`],
         footer: `User ID ${user.id}`,
       })],
     });
@@ -136,7 +136,7 @@ export function setupSupport(ctx) {
       if (guild) {
         await ctx.withGuild(guild, () => ctx.log(guild, config.channels.automodLog, ctx.card({
           kind: 'danger', title: '📭 Modmail failed', summary: `<@${uid}> tried to message staff, but it didn't go through.`,
-          details: [`⚠️ ${err.message}`, `Run \`${config.prefix}setup\` to create a missing #${config.modmail?.channel ?? 'modmail'}.`],
+          details: [`⚠️ ${err.message}`, `Run \`${config.prefix}setup\` to create a missing modmail channel.`],
         }))).catch(() => {});
       }
       await message.reply("Sorry, I couldn't reach the staff team right now. Please try again later.").catch(() => {});
@@ -325,7 +325,7 @@ export function setupSupport(ctx) {
     await ctx.log(guild, config.channels.modLog, ctx.card({
       kind: 'create', title: `${entry.kind === 'modmail' ? '📬 Modmail' : '🎫 Ticket'} closed`, author: moderator.user,
       summary: `<@${moderator.id}> closed the ${entry.kind} with <@${entry.userId}>.`,
-      details: [`📝 **Reason:** ${entry.closed?.reason ?? reason}`, `🧵 Thread: <#${thread.id}>`, sent ? `📜 Transcript in #${config.modmail?.channel ?? 'modmail'}` : '⚠️ No transcript saved'],
+      details: [`📝 **Reason:** ${entry.closed?.reason ?? reason}`, `🧵 Thread: <#${thread.id}>`, sent ? `📜 Transcript in ${ctx.channelLabel(guild, config.modmail?.channel ?? 'modmail')}` : '⚠️ No transcript saved'],
     }));
     return sent;
   }
@@ -360,7 +360,7 @@ export function setupSupport(ctx) {
         `📝 **Reason:** ${reason}`,
         '',
         '**Staff controls** (react):',
-        `${PANEL.transcript} Save a transcript to #${config.modmail?.channel ?? 'modmail'}`,
+        `${PANEL.transcript} Save a transcript to ${ctx.channelLabel(guild, config.modmail?.channel ?? 'modmail')}`,
         `${PANEL.reopen} Reopen: add the member back`,
         `${PANEL.delete} Close for good: save the transcript (if not done) and archive the thread`,
       ],
@@ -426,7 +426,7 @@ export function setupSupport(ctx) {
           entry.transcriptSaved = true;
           open.save();
         }
-        await client.channels.send(p.channelId, ok ? `📜 Transcript saved to #${config.modmail?.channel ?? 'modmail'} by <@${p.userId}>.` : '⚠️ Could not save the transcript.');
+        await client.channels.send(p.channelId, ok ? `📜 Transcript saved to ${ctx.channelLabel(guild, config.modmail?.channel ?? 'modmail')} by <@${p.userId}>.` : '⚠️ Could not save the transcript.');
         await undo(); // so it can be pressed again later
       } else if (emoji === PANEL.reopen) {
         if (open.data.threads[key('ticket', entry.userId)]) {

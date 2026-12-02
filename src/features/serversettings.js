@@ -5,6 +5,9 @@ const show = (v) => (Array.isArray(v) ? (v.length ? v.join(', ') : '(none)') : t
 
 export function setupServerSettings(ctx) {
   const { config, PermissionFlags: P } = ctx;
+  // Channel settings hold IDs: show them as clickable mentions (older name values still resolve).
+  const showFor = (guild, def, v) => (def?.type === 'channel' && v ? ctx.channelLabel(guild, v)
+    : def?.type === 'channels' && Array.isArray(v) && v.length ? v.map((x) => ctx.channelLabel(guild, x)).join(', ') : show(v));
 
   ctx.command({
     name: 'settings', category: 'Setup', perm: P.ManageGuild, usage: 'settings',
@@ -14,7 +17,7 @@ export function setupServerSettings(ctx) {
       const current = ctx.settings?.for(guild.id) ?? config;
       const lines = Object.entries(SETTABLE).map(([name, def]) => {
         const changed = def.path in own ? ' ✏️' : '';
-        return `\`${name}\` ${show(getPath(current, def.path))}${changed}`;
+        return `\`${name}\` ${showFor(guild, def, getPath(current, def.path))}${changed}`;
       });
       await message.reply(
         `**⚙️ Settings for ${guild.name}** (✏️ = changed for this server; the rest are defaults)\n` +
@@ -36,14 +39,14 @@ export function setupServerSettings(ctx) {
       const raw = args.slice(1).join(' ');
       if (/^(reset|default)$/i.test(raw.trim())) {
         ctx.settings.reset(guild.id, def.path, { by: message.author?.id, channelId: message.channelId, source: '!set' });
-        return message.reply(`↩️ \`${name}\` is back to the default: **${show(getPath(ctx.settings.for(guild.id), def.path))}**.`);
+        return message.reply(`↩️ \`${name}\` is back to the default: **${showFor(guild, def, getPath(ctx.settings.for(guild.id), def.path))}**.`);
       }
       const parsed = parseSetting(def, raw, guild);
       if (parsed.error) return message.reply(`${parsed.error} (\`${name}\` is a ${def.type === 'roles' ? 'list of roles' : def.type})`);
       ctx.settings.set(guild.id, def.path, parsed.value, { by: message.author?.id, channelId: message.channelId, source: '!set' });
       const after = await ctx.selfCheck?.(guild).catch(() => []) ?? [];
       const warn = after.length ? `\n⚠️ The bot can't fully use this yet:\n${after.join('\n')}` : '';
-      await message.reply(`✅ \`${name}\` is now **${show(parsed.value)}** for this server.${warn}`);
+      await message.reply(`✅ \`${name}\` is now **${showFor(guild, def, parsed.value)}** for this server.${warn}`);
     },
   });
 }

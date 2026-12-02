@@ -50,7 +50,7 @@ export function setupWizard(ctx) {
       ].filter(Boolean);
       let category = null;
       for (const [name, topic] of wanted) {
-        if (!name || ctx.findChannel(guild, name)) continue;
+        if (!name || /^\d{5,}$/.test(name) || ctx.findChannel(guild, name)) continue; // a bare ID is a deleted channel: don't create one named after it
         await step(`create #${name}`, async () => {
           if (!category) {
             category = guild.channels.find((c) => c.type === ChannelType.GuildCategory && c.name.toLowerCase() === 'moderation')

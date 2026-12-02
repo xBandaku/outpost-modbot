@@ -42,12 +42,12 @@ test('plainName folds look-alike letters and drops emoji', () => {
 test('planner maps channels and staff roles, sizes features to the server, and leaves the bot role out', () => {
   const plan = planAutoSetup(snapshotGuild(guildLike(120), guildLike().members.me), getter(defaults));
   const by = Object.fromEntries(plan.changes.map((c) => [c.setting, c]));
-  assert.equal(by.honeypotchannel.value, 'hοnеypօt', 'found despite look-alike letters');
+  assert.equal(by.honeypotchannel.value, 'c0', 'found despite look-alike letters');
   assert.match(by.honeypotchannel.why, /banned/);
-  assert.equal(by.rules.value, 'rules');
-  assert.equal(by.verifychannel.value, 'accept-the-rules');
-  assert.equal(by.freegames.value, 'free-games');
-  assert.equal(by.goodbye.value, 'welcome');
+  assert.equal(by.rules.value, 'c3');
+  assert.equal(by.verifychannel.value, 'c4');
+  assert.equal(by.freegames.value, 'c14');
+  assert.equal(by.goodbye.value, 'c2');
   assert.deepEqual(by.staffroles.value, ['⚒️ Haven Master', '🛡️ Warden', '🔧 Server Operator', '🩹 Support Crew']);
   assert.equal(by.modrole.value, '🩹 Support Crew');
   assert.ok(!('welcome' in by), 'already right, so not listed');
@@ -91,7 +91,7 @@ test('!autosetup shows a summary and changes nothing until the same admin reacts
   assert.equal(w.set.length, 0, 'only the admin who asked can confirm');
   await w.react(msg.id, 'admin', '✅');
   assert.ok(w.set.length >= 8);
-  assert.ok(w.set.some(([g, path, v]) => g === 'g' && path === 'freeGames.channel' && v === 'free-games'));
+  assert.ok(w.set.some(([g, path, v]) => g === 'g' && path === 'freeGames.channel' && v === 'c14'));
   assert.match(w.sent.at(-1).body, /Applied \d+ settings/);
   const before = w.set.length;
   await w.react(msg.id, 'admin', '✅');
