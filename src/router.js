@@ -6,6 +6,8 @@ import { suggest, CLIENT_SLASH } from './commands.js';
 export const PREV = '◀️';
 export const NEXT = '▶️';
 const HELP_PAGE_MS = 5 * 60e3; // arrows stop working 5 minutes after the last turn
+export const CLOSE = '❌';
+const DEFAULT_HELP_TIMEOUT = 120; // seconds without a page turn before a help message deletes itself
 const CATEGORY_LOOK = {
   General: { icon: '💬', color: 0x5865f2 }, Fun: { icon: '🎉', color: 0xeb459e },
   Moderation: { icon: '🛡️', color: 0xed4245 }, Setup: { icon: '⚙️', color: 0x57f287 },
@@ -77,24 +79,54 @@ export function setupRouter(ctx) {
         }
       }
       const sent = await message.reply({ embeds: [pageEmbed(pages, start)] });
-      if (pages.length > 1 && sent?.id) {
-        helpSessions.set(sent.id, { pages, index: start, userId: message.author.id, channelId: message.channelId, expires: Date.now() + HELP_PAGE_MS });
-        for (const e of [PREV, NEXT]) await sent.react?.(e).catch(() => {});
+      if (sent?.id) {
+        const s = { pages, index: start, userId: message.author.id, channelId: message.channelId, commandId: message.id, expires: Date.now() + HELP_PAGE_MS, timer: null };
+        helpSessions.set(sent.id, s);
+        arm(sent.id, s);
+        for (const e of [...(pages.length > 1 ? [PREV, NEXT] : []), CLOSE]) await sent.react?.(e).catch(() => {});
       }
     },
   });
 
-  // ---------- !help pages: ◀️ / ▶️ reactions turn them (only for whoever asked) ----------
-  const helpSessions = new Map(); // messageId -> { pages, index, userId, channelId, expires }
+  // ---------- !help pages: ◀️ / ▶️ turn them, ❌ closes (only for whoever asked) ----------
+  // An idle help message deletes itself after help.timeoutSeconds (default 120; 0 = keep it).
+  const helpSessions = new Map(); // messageId -> { pages, index, userId, channelId, commandId, expires, timer }
+  const idleMs = () => Math.max(0, Number(config.help?.timeoutSeconds ?? DEFAULT_HELP_TIMEOUT)) * 1000;
+
+  /** Deletes a help message (and the !help that asked for it) and forgets it. */
+  async function closeHelp(messageId) {
+    const s = helpSessions.get(messageId);
+    if (!s) return false;
+    clearTimeout(s.timer);
+    helpSessions.delete(messageId);
+    for (const id of [messageId, s.commandId].filter(Boolean)) {
+      ctx.markBotDeleted?.(id); // the bot's own clean-up isn't a "message deleted" log entry
+      const msg = await client.channels.fetchMessage(s.channelId, id).catch(() => null);
+      await msg?.delete?.().catch(() => {});
+    }
+    return true;
+  }
+  ctx.closeHelp = closeHelp;
+  /** (Re)starts the idle countdown; any page turn calls this again. */
+  function arm(messageId, s) {
+    clearTimeout(s.timer);
+    const ms = idleMs();
+    s.idleMs = ms;
+    if (!ms) return;
+    s.timer = setTimeout(() => { closeHelp(messageId).catch(() => {}); }, ms);
+    s.timer.unref?.();
+  }
   /** One help page as an embed: category title and colour, the commands, tips, and the page number. */
   function pageEmbed(pages, i) {
     const p = pages[i];
     const look = CATEGORY_LOOK[p.category] ?? { icon: '📖', color: 0x99aab5 };
     const tips = `\`${config.prefix}help <command>\` shows details for one command.` +
       (config.slashCommands !== false ? ` Commands also work with \`/\` (e.g. \`/rank\`), except the app's own /kick, /ban, /nick and /me.` : '');
+    const secs = idleMs() / 1000;
+    const closing = `${CLOSE} to close${secs ? ` · closes itself after ${secs >= 60 && secs % 60 === 0 ? `${secs / 60} min` : `${secs}s`} idle` : ''}`;
     const footer = pages.length > 1
-      ? `Page ${i + 1}/${pages.length} · react ${PREV} ${NEXT} to turn pages · ${pages.map((x) => x.title).filter((t, n, a) => a.indexOf(t) === n && !t.includes('(')).join(' · ')}`
-      : `${config.prefix}help <command> for details`;
+      ? `Page ${i + 1}/${pages.length} · ${PREV} ${NEXT} turn pages · ${closing} · ${pages.map((x) => x.title).filter((t, n, a) => a.indexOf(t) === n && !t.includes('(')).join(' · ')}`
+      : `${closing} · ${config.prefix}help <command> for details`;
     return new EmbedBuilder()
       .setTitle(`${look.icon} ${p.title}`)
       .setColor(look.color)
@@ -112,6 +144,7 @@ export function setupRouter(ctx) {
     if (!s || r.userId === client.user?.id) return false;
     if (Date.now() > s.expires) { helpSessions.delete(r.messageId); return false; }
     const emoji = strip(r.emoji?.name);
+    if (emoji === strip(CLOSE) && r.userId === s.userId) return closeHelp(r.messageId);
     const msg = await client.channels.fetchMessage(r.channelId ?? s.channelId, r.messageId).catch(() => null);
     const dir = emoji === strip(NEXT) ? 1 : emoji === strip(PREV) ? -1 : 0;
     // Take the reaction back off so the same arrow can be pressed again (needs Manage Messages; harmless without).
@@ -119,11 +152,13 @@ export function setupRouter(ctx) {
     if (!dir || r.userId !== s.userId) return false; // someone else's help: their reaction is just removed
     s.index = (s.index + dir + s.pages.length) % s.pages.length; // wraps around at both ends
     s.expires = Date.now() + HELP_PAGE_MS;
+    arm(r.messageId, s);
     await msg?.edit?.({ embeds: [pageEmbed(s.pages, s.index)] }).catch(() => {});
     return true;
   };
   client.on?.(Events.MessageReactionAdd, (r) => { ctx.turnHelpPage(r).catch(() => {}); });
-  setInterval(() => { const now = Date.now(); for (const [id, s] of helpSessions) if (now > s.expires) helpSessions.delete(id); }, 60e3).unref?.();
+  // With the idle delete off, forget sessions after HELP_PAGE_MS (the message stays).
+  setInterval(() => { const now = Date.now(); for (const [id, s] of helpSessions) if (!s.idleMs && now > s.expires) helpSessions.delete(id); }, 60e3).unref?.();
 
   // ---------- message routing ----------
 

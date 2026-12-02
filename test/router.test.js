@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PermissionFlags as P } from '@fluxerjs/core';
 import { createContext } from '../src/context.js';
-import { setupRouter, helpPages, PREV, NEXT } from '../src/router.js';
+import { setupRouter, helpPages, PREV, NEXT, CLOSE } from '../src/router.js';
 
 /** The visible text of a reply: plain content, or an embed's title, description and footer. */
 const txt = (r) => (typeof r === 'string' ? r : [r?.content, ...(r?.embeds ?? []).map((e) => { const j = e.toJSON?.() ?? e; return [j.title, j.description, j.footer?.text].filter(Boolean).join('\n'); })].filter(Boolean).join('\n'));
@@ -103,7 +103,7 @@ test('!help pages: arrows react, only the asker turns pages, wraps around, "!hel
   const send = (content) => router.onMessage({ id: 'm', content, guildId: 'g', channelId: 'c', author: { id: 'u', bot: false }, guild, member, reply });
 
   await send('!help');
-  assert.deepEqual(reacted, [PREV, NEXT]);
+  assert.deepEqual(reacted, [PREV, NEXT, CLOSE]);
   const total = Number(replyText.match(/Page 1\/(\d+)/)[1]);
   assert.ok(total >= 3, 'General, Fun, Moderation');
   const page = (n) => new RegExp(`Page ${n}/${total} `);
@@ -122,4 +122,31 @@ test('!help pages: arrows react, only the asker turns pages, wraps around, "!hel
   await send('!help moderation');
   assert.match(replyText, /^🛡️ Moderation\n/);
   assert.match(replyText, /!kick @u/);
+});
+
+test('!help: ❌ from the asker deletes the help and the !help message; an idle help deletes itself', async () => {
+  const deleted = [];
+  const make = (timeoutSeconds) => {
+    const client = { on() {}, user: { id: 'bot' }, guilds: new Map(), channels: { send: async () => ({ id: 'x' }), fetchMessage: async (_c, id) => ({ id, delete: async () => deleted.push(id), removeReaction: async () => {}, edit: async () => {} }) } };
+    const ctx = createContext({ client, config: { prefix: '!', roles: { exempt: [] }, channels: {}, autoDelete: {}, help: { timeoutSeconds } }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-hc-')) });
+    ctx.onUserMessage = async () => false;
+    ctx.command({ name: 'rank', usage: 'rank', description: 'level', category: 'Fun', run: async () => {} });
+    const router = setupRouter(ctx);
+    const member = { id: 'u', permissions: { has: () => true } };
+    const guild = { id: 'g', members: { resolve: async () => member } };
+    const reply = async () => ({ id: 'help1', react: async () => {} });
+    const send = () => router.onMessage({ id: 'cmd1', content: '!help', guildId: 'g', channelId: 'c', author: { id: 'u', bot: false }, guild, member, reply });
+    return { ctx, send };
+  };
+  const a = make(0);
+  await a.send();
+  assert.equal(await a.ctx.turnHelpPage({ messageId: 'help1', channelId: 'c', userId: 'someone-else', emoji: { name: CLOSE } }), false, 'only the asker can close it');
+  assert.equal(await a.ctx.turnHelpPage({ messageId: 'help1', channelId: 'c', userId: 'u', emoji: { name: CLOSE } }), true);
+  assert.deepEqual(deleted, ['help1', 'cmd1']);
+
+  deleted.length = 0;
+  const b = make(0.05); // 50 ms
+  await b.send();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.deepEqual(deleted, ['help1', 'cmd1'], 'closed itself after going idle');
 });

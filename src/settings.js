@@ -178,6 +178,7 @@ export const SETTABLE = {
   appealreminder: { path: 'appeals.remindAfterHours', type: 'number', about: 'ping staff about appeals unanswered this long (0 = off)' },
   tempvoice: { path: 'tempVoice.enabled', type: 'bool', about: 'temporary voice rooms from the "➕ Create a room" channel' },
   warnexpiry: { path: 'warnings.expireDays', type: 'number', about: 'days before a warning stops counting toward punishments (0 = never)' },
+  helptimeout: { path: 'help.timeoutSeconds', type: 'number', about: 'seconds without a page turn before !help deletes itself (0 = keep it)' },
   slashcommands: { path: 'slashCommands', type: 'bool', about: 'also accept /command (except the app\'s own /kick /ban /nick /me)' },
 };
 
