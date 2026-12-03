@@ -1,5 +1,21 @@
 /* global document */
 {
+  const navigation = document.querySelector('nav.side');
+  const serverName = navigation?.querySelector('.gname');
+  if (serverName) {
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'btn nav-toggle';
+    const setExpanded = (expanded) => {
+      navigation.toggleAttribute('data-collapsed', !expanded);
+      toggle.setAttribute('aria-expanded', String(expanded));
+      toggle.textContent = expanded ? 'Hide sections' : 'Show sections';
+    };
+    toggle.addEventListener('click', () => setExpanded(navigation.hasAttribute('data-collapsed')));
+    setExpanded(false);
+    serverName.after(toggle);
+  }
+
   const picker = document.createElement('dialog');
   picker.className = 'entity-picker';
   picker.setAttribute('aria-labelledby', 'entity-picker-title');
