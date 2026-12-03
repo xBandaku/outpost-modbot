@@ -6,6 +6,19 @@ export const NOT_POSTABLE = new Set([ChannelType.GuildVoice, ChannelType.GuildCa
 import { parseInvocation } from './commands.js';
 import { KIND_COLORS } from './logstyle.js';
 
+/**
+ * Compare channel names ignoring decoration: leading emoji/symbols, case, and spaces, hyphens or
+ * underscores. So "automod-log" matches "🚨 Automod Log". IDs are left alone.
+ */
+export function normalizeChannelName(value) {
+  const s = String(value ?? '').normalize('NFKC').trim().replace(/^<#(\d+)>$/, '$1').replace(/^#/, '');
+  if (!s || /^\d+$/.test(s)) return s;
+  return s
+    .replace(/^[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}\p{Emoji_Modifier_Base}\p{So}\p{Sk}\p{P}\p{S}\p{Z}\uFE0F\u200D\u20E3]+/u, '')
+    .replace(/[\s\-_]+/g, '')
+    .toLowerCase();
+}
+
 const COLORS = {
   warn: 0xf1c40f, timeout: 0xe67e22, kick: 0xe74c3c, ban: 0x992d22, info: 0x3498db,
   automod: 0x9b59b6, server: 0x607d8b, message: 0x95a5a6, voice: 0x1abc9c, good: 0x2ecc71, fun: 0xe91e63,
@@ -50,26 +63,36 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
 
     findRole: (guild, name) => guild.roles.find((r) => r.name.toLowerCase() === name.toLowerCase()),
     /**
-     * A channel the bot can post in, by name (ignoring case). Voice and stage channels and categories
-     * are skipped: a voice channel called "General" used to win over a missing #general, so posts
-     * meant for #general went to a voice channel and failed.
+     * A channel the bot can post in, by ID, <#id>, or name. Voice, stage and category channels are
+     * skipped: a voice channel called "General" used to win over a missing #general, so posts meant
+     * for #general went to a voice channel and failed.
+     *
+     * IDs are tried first (they survive renames; settings store IDs now). Then an exact name,
+     * ignoring case. Then a decorated name: leading emoji/symbols and spaces, hyphens or
+     * underscores are ignored, so "automod-log" matches "🚨 Automod Log". Older name-based
+     * settings keep working; do not hard-code a server's channel IDs here.
      */
     findChannel: (guild, ref) => {
-      const wanted = String(ref ?? '').trim().replace(/^<#(\d+)>$/, '$1').toLowerCase();
+      const raw = String(ref ?? '').trim().replace(/^<#(\d+)>$/, '$1');
+      const wanted = raw.toLowerCase();
       if (!wanted) return undefined;
-      // A channel ID is exact: it survives renames and can't match the wrong channel. Settings store IDs now.
       if (/^\d+$/.test(wanted)) {
         const byId = guild.channels.get?.(wanted);
         if (byId) return NOT_POSTABLE.has(byId.type) ? undefined : byId;
       }
-      // Older settings hold a name: still matched, so existing servers keep working.
-      return guild.channels.find((c) => c.name?.toLowerCase() === wanted && !NOT_POSTABLE.has(c.type));
+      const exact = guild.channels.find((c) => c.name?.toLowerCase() === wanted && !NOT_POSTABLE.has(c.type));
+      if (exact) return exact;
+      const key = normalizeChannelName(raw);
+      if (!key || /^\d+$/.test(key)) return undefined;
+      return guild.channels.find((c) => normalizeChannelName(c.name) === key && !NOT_POSTABLE.has(c.type));
     },
-    /** Does a stored channel setting (an ID, or an older name) point at this channel? */
+    /** Does a stored channel setting (an ID, or a name, including a decorated name) point at this channel? */
     isChannelRef(channel, ref) {
       if (!channel || ref === undefined || ref === null || ref === '') return false;
       const r = String(ref).trim().replace(/^<#(\d+)>$/, '$1').toLowerCase();
-      return r === String(channel.id) || r === String(channel.name ?? '').toLowerCase();
+      if (r === String(channel.id) || r === String(channel.name ?? '').toLowerCase()) return true;
+      const key = normalizeChannelName(ref);
+      return !!key && !/^\d+$/.test(key) && key === normalizeChannelName(channel.name);
     },
     /** Is this channel in a list of stored channel settings? */
     inChannelList(channel, list) {

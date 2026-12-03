@@ -94,3 +94,18 @@ test('verification: reacting ✅ twice only sends the welcome DM once', async ()
   await w.react({ emoji: { name: '✅' }, userId: id, messageId: 'panel1', channelId: 'verify', reaction: { guildId: 'g' } });
   assert.equal(w.dms.length, 1);
 });
+
+test('verification: {#slug} in the welcome DM matches a pretty channel name', () => {
+  const w = world({ enabled: true });
+  const list = [
+    { id: 'rules1', name: '📜 Rules', type: 0 },
+    { id: 'hang1', name: '🛋️ Hangout', type: 0 },
+    { id: 'tick1', name: '🎫 Tickets', type: 0 },
+  ];
+  w.guild.channels = { find: (fn) => list.find(fn), get: (id) => list.find((c) => c.id === id) };
+  const text = w.ctx.fillWelcome('Read {#rules}, say hi in {#hangout}, or open {#tickets}. Missing: {#get-roles}.', w.guild, { user: { username: 'x' } });
+  assert.match(text, /\[#📜 Rules\]\(https:\/\/outpost\.unknowngamer\.dev\/channels\/g\/rules1\)/);
+  assert.match(text, /\[#🛋️ Hangout\]\(https:\/\/outpost\.unknowngamer\.dev\/channels\/g\/hang1\)/);
+  assert.match(text, /\[#🎫 Tickets\]\(https:\/\/outpost\.unknowngamer\.dev\/channels\/g\/tick1\)/);
+  assert.match(text, / #get-roles\./, 'missing channels stay as plain text');
+});
