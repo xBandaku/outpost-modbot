@@ -1,6 +1,6 @@
 // Server logging: message edits/deletes, server changes from the live activity log, and voice activity.
 import { Events, PermissionFlags } from '@fluxerjs/core';
-import { describeAuditEntry, LOG_FALLBACK } from '../auditlog.js';
+import { activityCard, describeAuditEntry, LOG_FALLBACK } from '../auditlog.js';
 import { quote } from '../logstyle.js';
 
 export function setupLogging(ctx) {
@@ -39,34 +39,47 @@ export function setupLogging(ctx) {
     return files.length ? `📎 **${files.length} attachment${files.length === 1 ? '' : 's'}:** ${files.map((a) => a.name ?? 'file').join(', ').slice(0, 300)}` : null;
   };
 
+  const messageMetadata = (message, link) => {
+    const created = message.createdAt ?? message.timestamp;
+    const seconds = created == null ? NaN : Math.floor(new Date(created).getTime() / 1000);
+    return [
+      `> **Channel:** <#${message.channelId}>`,
+      `> **Message ID:** ${link ? `[${message.id}](${link})` : `\`${message.id}\``}`,
+      `> **Message author:** ${message.author ? `<@${message.author.id}>` : 'Unknown'}`,
+      Number.isFinite(seconds) && `> **Message created:** <t:${seconds}:R>`,
+    ].filter(Boolean).join('\n');
+  };
+
   if (opts.messages) {
     client.on(Events.MessageUpdate, async (oldMessage, newMessage) => {
-      if (newMessage.partial || newMessage.author?.bot || !newMessage.guildId) return;
+      if (newMessage.partial || !newMessage.author || newMessage.author.id === client.user?.id || !newMessage.guildId) return;
       if (!oldMessage || oldMessage.content === newMessage.content) return; // unknown before-text, or only an embed loaded
       const guild = newMessage.guild ?? (await newMessage.resolveGuild().catch(() => null));
       if (!guild || ignored(guild, newMessage.channelId)) return;
-      const logMsg = await ctx.log(guild, routed(guild, 'messages', chatChannel(guild)), ctx.card({
-        kind: 'message', title: '✏️ Message edited', author: newMessage.author,
-        summary: `<@${newMessage.author.id}> edited a message in <#${newMessage.channelId}>. ${ctx.jumpLink(guild.id, newMessage.channelId, newMessage.id)}`,
-        details: [`**Before**\n${quote(oldMessage.content, 700)}`, `**After**\n${quote(newMessage.content, 700)}`],
-        fields: [['Channel', `<#${newMessage.channelId}>`], ['Author', `<@${newMessage.author.id}>`]],
-        footer: `User ID ${newMessage.author.id} · Message ID ${newMessage.id} · Channel ID ${newMessage.channelId}`,
-      }));
-      // Edits are common, so only the light-touch controls go on these cards.
-      await ctx.attachActions?.(logMsg, { guildId: guild.id, targetId: newMessage.author.id, channelId: newMessage.channelId, messageId: newMessage.id }, ['🗑️', '⏱️']);
+      const link = ctx.messageUrl(guild.id, newMessage.channelId, newMessage.id);
+      const card = ctx.card({
+        kind: 'update', title: 'Message edited', summary: messageMetadata(newMessage, link),
+      }).addFields(
+        { name: 'Before', value: quote(oldMessage.content, 700).slice(0, 1000), inline: false },
+        { name: 'After', value: quote(newMessage.content, 700).slice(0, 1000), inline: false },
+      );
+      const logMsg = await ctx.log(guild, routed(guild, 'messages', chatChannel(guild)), card);
+      if (!newMessage.author.bot) {
+        await ctx.attachActions?.(logMsg, { guildId: guild.id, targetId: newMessage.author.id, channelId: newMessage.channelId, messageId: newMessage.id }, ['🗑️', '⏱️']);
+      }
     });
 
     client.on(Events.MessageDelete, async (message) => {
       if (!message.guildId || ctx.botDeleted.has(message.id) || message.author?.bot) return;
       const guild = client.guilds.get(message.guildId);
       if (!guild || ignored(guild, message.channelId)) return;
-      const who = message.author ? `<@${message.author.id}>` : 'Someone';
       await ctx.log(guild, routed(guild, 'messages', chatChannel(guild)), ctx.card({
-        kind: 'delete', title: '🗑️ Message deleted', author: message.author,
-        summary: `${who}'s message in <#${message.channelId}> was deleted.`,
-        details: [message.content != null ? quote(message.content) : '> *Text unknown: it was sent before the bot last started.*', attachmentNote(message)].filter(Boolean),
-        fields: [['Channel', `<#${message.channelId}>`], message.author ? ['Author', `<@${message.author.id}>`] : null],
-        footer: `${message.author ? `User ID ${message.author.id} · ` : ''}Message ID ${message.id} · Channel ID ${message.channelId}`,
+        kind: 'delete', title: 'Message deleted', summary: messageMetadata(message),
+        details: [attachmentNote(message)].filter(Boolean),
+      }).addFields({
+        name: 'Deleted content',
+        value: message.content != null ? quote(message.content, 700).slice(0, 1000) : '*Original text unavailable.*',
+        inline: false,
       }));
     });
 
@@ -92,36 +105,61 @@ export function setupLogging(ctx) {
       if (!d) return;
       const guild = client.guilds.get(entry.guildId);
       if (!guild) return;
-      await ctx.log(guild, routed(guild, d.category, mainChannel()), ctx.card({
-        kind: d.kind, title: d.title, author: await ctx.resolveUser(guild, d.actorId),
+      const actor = await ctx.resolveUser(guild, d.actorId);
+      const compact = activityCard(entry, d, guild, PermissionFlags);
+      let card;
+      if (compact) {
+        const target = ['members', 'moderation'].includes(d.category) ? await ctx.resolveUser(guild, d.targetId) : null;
+        card = ctx.card({ ...compact, thumbnail: target?.displayAvatarURL?.({ size: 128 }) });
+        const name = actor?.username ?? actor?.globalName ?? d.actorId;
+        if (name) card.setFooter({ text: name, iconURL: actor?.displayAvatarURL?.({ size: 64 }) });
+      } else card = ctx.card({
+        kind: d.kind, title: d.title, author: actor,
         summary: d.summary, details: d.details,
         footer: [d.actorId && `Actor ID ${d.actorId}`, d.targetId && `Target ID ${d.targetId}`].filter(Boolean).join(' · ') || undefined,
-      }));
+      });
+      await ctx.log(guild, routed(guild, d.category, mainChannel()), card);
     });
   }
 
   // ---------- voice ----------
 
   if (opts.voice) {
-    const where = new Map(); // "guildId:userId" -> channelId
+    const voiceByGuild = new Map();
+    client.on(Events.VoiceStatesSync, ({ guildId, voiceStates } = {}) => {
+      if (!guildId || !Array.isArray(voiceStates)) return;
+      voiceByGuild.set(guildId, new Map(voiceStates.filter((state) => state.user_id && state.channel_id)
+        .map((state) => [state.user_id, state.channel_id])));
+    });
     client.on(Events.VoiceStateUpdate, async (state) => {
       const guildId = state.guild_id;
-      if (!guildId || state.member?.user?.bot) return;
-      const key = `${guildId}:${state.user_id}`;
-      const before = where.get(key) ?? null;
+      if (!guildId || !state.user_id) return;
+      if (!voiceByGuild.has(guildId)) voiceByGuild.set(guildId, new Map());
+      const where = voiceByGuild.get(guildId);
+      const before = where.get(state.user_id) ?? null;
       const after = state.channel_id ?? null;
       if (before === after) return; // mute/deafen/stream toggles, not a move
-      if (after) where.set(key, after); else where.delete(key);
+      if (after) where.set(state.user_id, after); else where.delete(state.user_id);
+      if (state.member?.user?.bot) return;
 
       const guild = client.guilds.get(guildId);
       if (!guild) return;
       return ctx.withGuild(guild, async () => {
-      const user = `<@${state.user_id}>`;
-      const [title, summary, kind] =
-        !before ? ['🔊 Joined voice', `${user} joined <#${after}>.`, 'info']
-          : !after ? ['🔇 Left voice', `${user} left <#${before}>.`, 'message']
-            : ['🔀 Switched voice channel', `${user} moved from <#${before}> to <#${after}>.`, 'info'];
-      await ctx.log(guild, routed(guild, 'voice', chatChannel(guild)), ctx.card({ kind, title, summary, author: await ctx.resolveUser(guild, state.user_id) }));
+        const channelId = after ?? before;
+        const channel = guild.channels.get(channelId);
+        const count = [...where.values()].filter((id) => id === channelId).length;
+        const limit = channel?.userLimit;
+        const [title, kind] = !before ? ['User joined channel', 'create']
+          : !after ? ['User left channel', 'delete'] : ['User moved channels', 'info'];
+        const user = await ctx.resolveUser(guild, state.user_id);
+        const summary = [
+          `> **User:** <@${state.user_id}>`,
+          before && after ? `> **Channel:** <#${before}> → <#${after}>` : `> **Channel:** <#${channelId}>`,
+          `> **Users:** ${count}${channel ? `/${limit || '∞'}` : ''}`,
+        ].join('\n');
+        await ctx.log(guild, routed(guild, 'voice', chatChannel(guild)), ctx.card({
+          kind, title, summary, thumbnail: user?.displayAvatarURL?.({ size: 128 }),
+        }));
       });
     });
   }

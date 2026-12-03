@@ -201,6 +201,25 @@ test('wiring: all features register their commands and events', () => {
   assert.equal(typeof ctx.onUserMessage, 'function');
 });
 
+test('moderation warning logs show the case number, target avatar and moderator', async () => {
+  const config = JSON.parse(readFileSync(new URL('../config.json', import.meta.url)));
+  config.warnings.expireDays = 30;
+  const client = { on() {}, guilds: new Map(), user: { id: 'bot' } };
+  const ctx = createContext({ client, config, dataDir: tmp() });
+  let card;
+  ctx.log = async (_guild, _channel, embed) => { card = embed.toJSON(); };
+  setupModeration(ctx);
+  const warning = await ctx.recordCase({ id: 'g' }, {
+    target: { id: 'member', user: { displayAvatarURL: () => 'https://example.test/member.png' } },
+    moderator: { id: 'staff', user: { username: 'Panda', displayAvatarURL: () => 'https://example.test/staff.png' } },
+    type: 'warn', title: 'Member warned (1 total)', reason: 'Spam',
+  });
+  assert.equal(card.title, `Warn · Case #${warning.id}`);
+  assert.match(card.description, /\*\*User:\*\* <@member>\n> \*\*Reason:\*\* Spam\n> \*\*Duration:\*\* 30 days/);
+  assert.equal(card.thumbnail.url, 'https://example.test/member.png');
+  assert.equal(card.footer.text, 'Panda');
+});
+
 test('context: embeds put long text full-width and short facts inline', () => {
   const ctx = createContext({ client: {}, config: { roles: { exempt: [] } }, dataDir: tmp() });
   const fields = ctx.embed('info', 'T', [['Member', 'x'], ['Message', 'long text'], null]).toJSON().fields;

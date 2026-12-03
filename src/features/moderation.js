@@ -32,26 +32,36 @@ export function setupModeration(ctx) {
   ctx.warnings = warnings;
 
 
-  const CASE_STYLE = {
-    warn: ['update', 'warned'], timeout: ['mod', 'timed out'], untimeout: ['create', 'had their timeout ended'],
-    mute: ['mod', 'muted'], unmute: ['create', 'unmuted'], kick: ['delete', 'kicked'],
-    ban: ['danger', 'banned'], unban: ['create', 'unbanned'], note: ['info', 'given a staff note'], softban: ['delete', 'softbanned'],
+  const CASE_KIND = {
+    warn: 'update', timeout: 'mod', untimeout: 'create',
+    mute: 'mod', unmute: 'create', kick: 'delete',
+    ban: 'danger', unban: 'create', note: 'info', softban: 'delete',
   };
 
   /** Records a case and posts it to #logs as a tidy card. */
   async function recordCase(guild, { target, userId, type, moderator, reason, duration, title }) {
     const uid = target?.id ?? userId;
     const c = cases.add(guild.id, { userId: uid, type, moderatorId: moderator?.id ?? client.user.id, reason, duration });
-    const [kind, verb] = CASE_STYLE[type] ?? ['mod', type];
-    const by = moderator ? `<@${moderator.id}>` : 'Outpost Head Bot automatically';
-    await ctx.log(guild, config.channels.modLog, ctx.card({
-      kind,
-      title: `${CASE_ICONS[type] ?? '📝'} ${title} · Case #${c.id}`,
-      author: target?.user ?? (await ctx.resolveUser(guild, uid)),
-      summary: `<@${uid}> was **${verb}** by ${by}.`,
-      details: [duration && `⏱️ **Duration:** ${duration}`, `📝 **Reason:** ${c.reason}`].filter(Boolean),
-      footer: `Case #${c.id} · User ID ${uid}`,
-    }));
+    const user = target?.user ?? (await ctx.resolveUser(guild, uid));
+    const actor = moderator?.user ?? moderator ?? client.user;
+    const warningDays = warnings.expireDays;
+    const shownDuration = duration ?? (type === 'warn' ? (warningDays > 0 ? `${warningDays} ${warningDays === 1 ? 'day' : 'days'}` : 'Permanent') : null);
+    const summary = [
+      `> **User:** <@${uid}>`,
+      `> **Reason:** ${c.reason.split('\n').join('\n> ')}`,
+      shownDuration && `> **Duration:** ${shownDuration}`,
+    ].filter(Boolean).join('\n');
+    const card = ctx.card({
+      kind: CASE_KIND[type] ?? 'mod',
+      title: `${type === 'warn' ? 'Warn' : title} · Case #${c.id}`,
+      thumbnail: user?.displayAvatarURL?.({ size: 128 }),
+      summary,
+      details: type === 'warn' ? [title] : [],
+    }).setFooter({
+      text: actor?.username ?? actor?.globalName ?? (moderator ? moderator.id : 'Outpost Head Bot'),
+      iconURL: actor?.displayAvatarURL?.({ size: 64 }),
+    });
+    await ctx.log(guild, config.channels.modLog, card);
     return c;
   }
   ctx.recordCase = recordCase;

@@ -129,8 +129,8 @@ export function setupMembers(ctx) {
 
     const avatar = member.user.displayAvatarURL?.({ size: 128 });
     await ctx.log(guild, ctx.logRouted?.(guild, 'members', config.channels.modLog) ?? config.channels.modLog, ctx.card({
-      kind: isNew ? 'update' : 'create', title: '📥 Member joined', author: member.user, thumbnail: avatar,
-      summary: `<@${member.id}> joined the server. They're member **#${guild.memberCount ?? '?'}**.`,
+      kind: isNew ? 'update' : 'create', title: 'User joined server', thumbnail: avatar,
+      summary: `> **User:** <@${member.id}>\n> **Members:** ${guild.memberCount ?? '?'}`,
       details: [
         `${isNew ? '⚠️' : '🗓️'} **Account age:** ${formatAge(ageDays)}${isNew ? ' (new account)' : ''}`,
         roleResult.value && `🎭 **Role given:** ${roleResult.value}`,
@@ -187,10 +187,10 @@ export function setupMembers(ctx) {
     const removed = ctx.removals.take(member.id) || (await auditSaysRemoved(member.guild, member.id));
 
     await ctx.log(member.guild, ctx.logRouted?.(member.guild, 'members', config.channels.modLog) ?? config.channels.modLog, ctx.card({
-      kind: removed ? 'delete' : 'message', title: removed ? '📤 Member removed' : '📤 Member left', author: member.user,
-      summary: removed
-        ? `**${member.user.username}** was kicked or banned. No goodbye was posted.`
-        : `**${member.user.username}** left the server. We're now **${member.guild.memberCount ?? '?'}** members.`,
+      kind: 'delete', title: removed ? 'User removed from server' : 'User left server',
+      thumbnail: member.user.displayAvatarURL?.({ size: 128 }),
+      summary: `> **User:** <@${member.id}> · ${member.user.username}\n> **Members:** ${member.guild.memberCount ?? '?'}`,
+      details: removed ? ['Kicked or banned. No goodbye was posted.'] : [],
       footer: `User ID ${member.id}`,
     }));
     if (config.goodbye?.enabled && !removed) {

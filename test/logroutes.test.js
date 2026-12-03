@@ -65,12 +65,73 @@ test('message delete/edit cards name the channel and author and carry the IDs; d
   const config = { prefix: '!', roles: { exempt: [] }, channels: { modLog: 'mod-log' }, logging: { enabled: true, messages: true, ignoreChannels: [] } };
   const ctx = createContext({ client, config, dataDir: mkdtempSync(join(tmpdir(), 'modbot-lr-')) });
   const posted = [];
+  const actions = [];
   ctx.log = async (g, ch, card) => { posted.push(card.toJSON()); return null; };
+  ctx.attachActions = async (...args) => actions.push(args);
   setupLogging(ctx);
   const author = { id: 'u7', username: 'sam' };
   await handlers.get(Events.MessageDelete)({ id: 'm9', guildId: 'g', channelId: '3', author, content: 'hi', attachments: new Map([['a', { name: 'cat.png' }]]) });
   const card = posted.at(-1);
-  assert.deepEqual(card.fields.map((f) => [f.name, f.value]), [['Channel', '<#3>'], ['Author', '<@u7>']]);
+  assert.match(card.description, /\*\*Channel:\*\* <#3>[\s\S]*\*\*Message ID:\*\* `m9`[\s\S]*\*\*Message author:\*\* <@u7>/);
   assert.match(card.description, /1 attachment:\*\* cat\.png/);
-  assert.equal(card.footer.text, 'User ID u7 · Message ID m9 · Channel ID 3');
+  assert.deepEqual(card.fields, [{ name: 'Deleted content', value: '> hi', inline: false }]);
+
+  const edit = handlers.get(Events.MessageUpdate);
+  const edited = { id: 'm9', guild, guildId: 'g', channelId: '3', author, content: 'after', createdAt: new Date('2026-12-02T00:00:00Z') };
+  await edit({ content: 'before' }, edited);
+  assert.match(posted.at(-1).description, /\[m9\]\(https?:\/\/[^)]+\/channels\/g\/3\/m9\)/);
+  assert.match(posted.at(-1).description, /<t:\d+:R>/);
+  assert.deepEqual(posted.at(-1).fields, [
+    { name: 'Before', value: '> before', inline: false },
+    { name: 'After', value: '> after', inline: false },
+  ]);
+  await edit({ content: 'before' }, { ...edited, author: { id: 'wordle', bot: true } });
+  assert.match(posted.at(-1).description, /<@wordle>/);
+  await edit({ content: 'before' }, { ...edited, author: client.user });
+  assert.equal(posted.length, 3);
+  assert.equal(actions.length, 1);
+});
+
+test('activity embeds group invite, channel, user, and voice metadata', async () => {
+  const { setupLogging } = await import('../src/features/logging.js');
+  const { ChannelType, Events, PermissionFlags } = await import('@fluxerjs/core');
+  const channels = new Map([
+    ['news', { name: 'announcements', type: ChannelType.GuildAnnouncement }],
+    ['voice', { name: 'General', userLimit: 2 }],
+  ]);
+  const guild = { id: 'g', channels };
+  const handlers = new Map();
+  const client = { on: (event, handler) => handlers.set(event, handler), guilds: new Map([['g', guild]]), user: { id: 'bot' } };
+  const ctx = createContext({ client, config: { channels: {}, logging: { enabled: true, server: true, voice: true } }, dataDir: mkdtempSync(join(tmpdir(), 'modbot-lr-')) });
+  ctx.resolveUser = async (_guild, id) => ({ username: id, displayAvatarURL: () => `https://example.test/${id}.png` });
+  const posted = [];
+  ctx.log = async (_guild, _route, card) => posted.push(card.toJSON());
+  setupLogging(ctx);
+  const audit = (entry) => handlers.get(Events.GuildAuditLogEntryCreate)({ guildId: 'g', userId: 'staff', ...entry });
+
+  await audit({ actionType: 40, id: '123456789123456789', targetId: 'abc', options: { channel_id: 'news' }, changes: [
+    { key: 'max_age', newValue: 3600 }, { key: 'max_uses', newValue: 0 },
+  ] });
+  assert.match(posted.at(-1).description, /\*\*Code:\*\* `abc`[\s\S]*\*\*Expires:\*\* <t:\d+:R>[\s\S]*\*\*Max uses:\*\* ∞/);
+
+  await audit({ actionType: 14, targetId: 'g', options: { channel_id: 'news' }, changes: [
+    { key: 'allow', oldValue: String(PermissionFlags.ViewChannel), newValue: '0' },
+  ] });
+  assert.equal(posted.at(-1).title, 'News channel permissions updated');
+  assert.match(posted.at(-1).description, /announcements · <#news>[\s\S]*@everyone[\s\S]*View channel/);
+  assert.equal(posted.at(-1).footer.text, 'staff');
+
+  await audit({ actionType: 25, targetId: 'member', changes: [{ key: '$add', newValue: [{ id: 'role' }] }] });
+  assert.equal(posted.at(-1).title, 'User roles added');
+  assert.match(posted.at(-1).description, /<@member>[\s\S]*\*\*Added:\*\* <@&role>/);
+  assert.equal(posted.at(-1).thumbnail.url, 'https://example.test/member.png');
+
+  handlers.get(Events.VoiceStatesSync)({ guildId: 'g', voiceStates: [{ user_id: 'already-here', channel_id: 'voice' }] });
+  const voice = (channelId) => handlers.get(Events.VoiceStateUpdate)({ guild_id: 'g', user_id: 'member', channel_id: channelId });
+  await voice('voice');
+  assert.equal(posted.at(-1).title, 'User joined channel');
+  assert.match(posted.at(-1).description, /\*\*Users:\*\* 2\/2/);
+  await voice(null);
+  assert.equal(posted.at(-1).title, 'User left channel');
+  assert.match(posted.at(-1).description, /\*\*Users:\*\* 1\/2/);
 });

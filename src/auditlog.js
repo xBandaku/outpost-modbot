@@ -1,5 +1,7 @@
 // Turns Outpost activity log entries into plain-English log cards: who did what, and what changed.
+import { ChannelType } from '@fluxerjs/core';
 import { formatChanges, permissionDiff } from './logstyle.js';
+import { snowflakeTime } from './removals.js';
 
 export { permissionDiff };
 
@@ -85,10 +87,74 @@ function targetMention(entry) {
 
 const change = (entry, key) => (entry.changes ?? []).find((c) => c.key === key);
 
-function channelOf(entry) {
+function auditChannelId(entry) {
   const c = change(entry, 'channel_id');
-  const id = entry.options?.channel_id ?? entry.options?.channelId ?? c?.newValue ?? c?.oldValue;
+  return entry.options?.channel_id ?? entry.options?.channelId ?? c?.newValue ?? c?.oldValue;
+}
+
+function channelOf(entry) {
+  const id = auditChannelId(entry);
   return id ? `<#${id}>` : 'a channel';
+}
+
+/** Compact metadata for the activity categories that use a dedicated log card. */
+export function activityCard(entry, description, guild, flags) {
+  const { actionType, targetId } = entry;
+  const { category } = description;
+  if (!['invites', 'channels', 'members', 'moderation'].includes(category)) return null;
+
+  const changes = entry.changes ?? [];
+  const read = (key) => change(entry, key)?.newValue ?? change(entry, key)?.oldValue;
+  const channelId = auditChannelId(entry) ?? (category === 'channels' && !OVERWRITE_ACTIONS.has(actionType) ? targetId : null);
+  const rows = [];
+  const add = (label, value) => {
+    if (value != null && value !== '') rows.push(`**${label}:** ${value}`);
+  };
+  let kind = description.kind;
+  let title = ACTIONS[actionType][1];
+  let omit = [];
+  if (category === 'invites') {
+    const code = read('code') ?? targetId;
+    const age = read('max_age');
+    const maxUses = read('max_uses');
+    const created = /^\d+$/.test(String(entry.id)) ? snowflakeTime(entry.id) : null;
+    add('Code', code ? `\`${code}\`` : null);
+    add('Channel', channelId ? `<#${channelId}>` : null);
+    if (actionType === 40 && age != null) {
+      add('Expires', Number(age) === 0 ? 'Never' : created ? `<t:${Math.floor(created / 1000) + Number(age)}:R>` : `${age} seconds after creation`);
+    }
+    if (actionType === 40 && maxUses != null) add('Max uses', Number(maxUses) === 0 ? '∞' : maxUses);
+    omit = ['code', 'channel_id', ...(actionType === 40 ? ['max_age', 'max_uses'] : [])];
+  } else if (category === 'channels') {
+    const channel = channelId ? guild.channels?.get?.(channelId) : null;
+    const name = channel?.name ?? read('name');
+    const mention = channelId && actionType !== 12 ? `<#${channelId}>` : null;
+    add('Name', [name, mention].filter(Boolean).join(' · '));
+    add('ID', channelId ? `\`${channelId}\`` : null);
+    omit = ['channel_id', ...(actionType === 11 ? [] : ['name'])];
+    if (OVERWRITE_ACTIONS.has(actionType)) {
+      if (actionType === 14) {
+        title = channel?.type === ChannelType.GuildAnnouncement ? 'News channel permissions updated' : 'Channel permissions updated';
+        kind = 'info';
+      }
+      add('Applies to', targetId ? targetMention(entry) : null);
+      omit.push('type');
+    }
+  } else {
+    add('User', targetId ? `<@${targetId}>` : null);
+    if (actionType === 25) {
+      const added = changes.some(({ key }) => key === '$add');
+      const removed = changes.some(({ key }) => key === '$remove');
+      title = added && !removed ? 'User roles added' : removed && !added ? 'User roles removed' : 'User roles updated';
+      kind = added && !removed ? 'create' : removed && !added ? 'delete' : 'update';
+    }
+  }
+  const details = formatChanges(changes.filter(({ key }) => !omit.includes(key)), flags,
+    description.kind === 'create' ? 'create' : description.kind === 'delete' && !OVERWRITE_ACTIONS.has(actionType) ? 'delete' : 'update',
+    { targetId });
+  rows.push(...details.map((line) => line.replace(/^• /, '').replace(/^➕ Added role: /, '**Added:** ').replace(/^➖ Removed role: /, '**Removed:** ')));
+  add('Reason', entry.reason || (category === 'moderation' ? 'No reason given' : null));
+  return { title, kind, summary: rows.length ? rows.join('\n').split('\n').map((line) => `> ${line}`).join('\n') : description.summary };
 }
 
 /** Shows the emoji itself (when it still exists) plus its :name:. */
