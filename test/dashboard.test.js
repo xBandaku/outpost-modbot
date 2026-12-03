@@ -76,6 +76,18 @@ async function world({ limits } = {}) {
 }
 const csrfOf = (text) => /name="csrf" value="([^"]+)"/.exec(text)[1];
 
+test('overview marks disabled modules and keeps filtered cards out of the grid', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  w.ctx.settings.set('100', 'aiChat.enabled', false);
+  const page = await w.req('/g/100/');
+  assert.match(page.text, /data-enabled="false"><div class="module-meta">[^\n]*<h3>AI chat<\/h3>/);
+  const stylesheet = /href="(\/static\/app\.css\?v=[a-f0-9]+)"/.exec(page.text)[1];
+  assert.equal((await w.req(stylesheet)).status, 200);
+  assert.match((await w.req('/static/app.css')).text, /\.module-card\[hidden\]\s*\{\s*display:\s*none;/);
+});
+
 test('verification panel requires the reviewed channel and a safe member role', async (t) => {
   const w = await world();
   t.after(w.close);
@@ -255,6 +267,61 @@ test('ticket wizard checks channel permissions and sends selected roles and cate
   assert.deepEqual(sent[0].categoryEmojis, ['📩']);
 });
 
+test('dashboard shows the resolved legacy channel and exposes goodbye text in settings', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  w.guilds[0].channels.get('11').name = '📋 Logs';
+  const page = await w.req('/g/100/settings');
+  assert.match(page.text, /id="setting-modlog"[^]*?<option value="11" selected>#📋 Logs<\/option>/);
+  assert.match(page.text, /id="setting-goodbyemessage"/);
+});
+
+test('server status reposts to the current panel channel and validates destinations', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  w.guilds[0].channels.set('15', { id: '15', name: 'forum', type: 15 });
+  let panel = { channelId: '13', messageId: '99' };
+  const posted = [];
+  w.ctx.serverStatus = {
+    serversOf: () => [],
+    panelOf: () => panel,
+    options: () => ({ channel: '11' }),
+    postPanel: async (_guild, channel) => posted.push(channel.id),
+  };
+  const page = await w.req('/g/100/status');
+  assert.match(page.text, /Open the panel in #free-games/);
+  assert.match(page.text, /<option value="13" selected>#free-games/);
+  assert.doesNotMatch(page.text, /<option value="15"/);
+  const send = (channel) => w.req('/g/100/status/panel', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: { csrf: csrfOf(page.text), channel },
+  });
+  for (const invalid of ['', '14', '15']) {
+    assert.match(decodeURIComponent((await send(invalid)).location), /err=pick a text channel/);
+  }
+  assert.match(decodeURIComponent((await send('13')).location), /ok=Panel posted in #free-games/);
+  assert.deepEqual(posted, ['13']);
+  panel = { channelId: '98', messageId: '99' };
+  const missing = await w.req('/g/100/status');
+  assert.match(missing.text, /panel channel missing/);
+  assert.match(missing.text, /<option value="11" selected>#logs/);
+});
+
+test('free games requires a postable role menu destination', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  w.guilds[0].channels.set('15', { id: '15', name: 'forum', type: 15 });
+  const page = await w.req('/g/100/freegames');
+  assert.match(page.text, /<select name="channel" required><option value="">Choose a channel<\/option>/);
+  const result = await w.req('/g/100/freegames/rolemenu', {
+    method: 'POST', headers: { origin: 'https://headbot.example' }, form: { csrf: csrfOf(page.text), channel: '15' },
+  });
+  assert.match(decodeURIComponent(result.location), /err=pick a text channel/);
+});
+
 test('welcome dashboard saves goodbye text and posts a sample without mentions', async (t) => {
   const w = await world();
   t.after(w.close);
@@ -424,11 +491,11 @@ test('channel templates cover regular settings and append raid channels', async 
   assert.match(page.text, /Create #welcome/);
   assert.match(page.text, /Create #log-voice/);
   assert.match(page.text, /Link #free-games/);
-  const send = (key) => w.req('/g/100/settings', {
+  const send = (key, back = '') => w.req('/g/100/settings' + back, {
     method: 'POST', headers: { origin: 'https://headbot.example' },
     form: { csrf: csrfOf(page.text), key, op: 'create-channel' },
   });
-  assert.match(decodeURIComponent((await send('welcome')).location), /ok=Created #welcome/);
+  assert.match(decodeURIComponent((await send('welcome', '?back=welcome')).location), /^\/g\/100\/welcome\?ok=Created #welcome/);
   assert.deepEqual(created[0].permissionOverwrites[0], { id: '100', type: 0, deny: [w.ctx.PermissionFlags.SendMessages] });
   assert.match(decodeURIComponent((await send('raidchannels')).location), /ok=Created #general-chat/);
   assert.deepEqual(w.ctx.settings.for('100').raid.slowmodeChannels, ['11', '18']);
@@ -492,11 +559,17 @@ test('editing settings: CSRF + origin checks, values validated, audit log record
   assert.equal(w.ctx.settings.for('100').channels.modLog, 'logs');
   const audit = w.ctx.settingsAudit.list('100');
   assert.deepEqual(audit.map((e) => [e.setting, e.source, e.by]).slice(0, 2), [['modlog', 'dashboard', 'u1'], ['automod', 'dashboard', 'u1']]);
-  const auditPage = await w.req('/g/100/audit');
-  assert.match(auditPage.text, /modlog[\s\S]*dashboard/);
-  const stores = await w.req('/g/100/freegames/stores', { method: 'POST', form: [['csrf', csrf], ['store', 'steam'], ['store', 'gog'], ['store', 'evil']] });
+  const auditPage = await w.req('/g/100/audit?q=moderation+log+channel&actor=Alicn');
+  assert.match(auditPage.text, /<td>Alicn<\/td><td>dashboard<\/td>/);
+  assert.match(auditPage.text, /Moderation log channel<\/td><td>#mod-log → <b>#logs<\/b>/);
+  assert.doesNotMatch(auditPage.text, />Automod<\/td>/);
+  const history = await w.req('/g/100/audit');
+  assert.equal((history.text.match(/<thead>/g) ?? []).length, 1);
+  assert.match(history.text, /Moderation log channel[\s\S]*Automod/);
+  const stores = await w.req('/g/100/freegames/stores', { method: 'POST', form: [['csrf', csrf], ['store', 'steam'], ['store', 'gog'], ['store', 'other'], ['store', 'toString'], ['store', 'evil']] });
   assert.equal(stores.status, 303);
-  assert.deepEqual(w.ctx.settings.for('100').freeGames.stores, ['steam', 'gog']);
+  assert.deepEqual(w.ctx.settings.for('100').freeGames.stores, ['steam', 'gog', 'other']);
+  assert.match((await w.req('/g/100/freegames')).text, /value="other" checked> Other PC store/);
 });
 
 test('every tab renders; cases are escaped; logout ends the session', async (t) => {
@@ -505,6 +578,10 @@ test('every tab renders; cases are escaped; logout ends the session', async (t) 
   w.ctx.settings.set('100', 'tickets.enabled', true);
   w.ctx.postTicketPanel = async () => {};
   w.ctx.ticketPanelCategories = () => [{ name: 'General', emoji: '📩' }];
+  w.ctx.supportThreads = () => ({
+    open: { guildId: '100', kind: 'ticket', category: 'Open example' },
+    closed: { guildId: '100', kind: 'ticket', category: 'Closed example', closed: { at: Date.now() } },
+  });
   w.ctx.voiceOverview = () => ({ hub: 'Create a room', name: "{user}'s room", graceMs: 5000, rooms: [] });
   w.ctx.levelLeaderboard = () => [];
   w.ctx.commands.set('warn', { name: 'warn', usage: 'warn @user reason' });
@@ -526,6 +603,9 @@ test('every tab renders; cases are escaped; logout ends the session', async (t) 
     assert.doesNotThrow(() => new Script(bundled.join('\n;\n')), tab || 'overview');
   }
   assert.equal((await w.req('/g/100/constructor')).status, 404);
+  const tickets = await w.req('/g/100/tickets');
+  assert.match(tickets.text, /Open example/);
+  assert.doesNotMatch(tickets.text, /Closed example/);
   const cases = await w.req('/g/100/cases');
   assert.match(cases.text, /spam &lt;b&gt;x&lt;\/b&gt;/);
   const csrf = csrfOf(cases.text);

@@ -23,7 +23,7 @@ export function moduleTabs(path, active) {
   )}</nav>`;
 }
 
-export function layout({ title, session, body, guild = null, tab = null, flash = null, version = '' }) {
+export function layout({ title, session, body, guild = null, tab = null, flash = null, version = '', cssVersion = '' }) {
   const groups = [
     ['Server', [['', '◈', 'Overview'], ['welcome', '↔', 'Welcome & goodbye'], ['reactionroles', '⊕', 'Reaction roles'], ['settings', '⚙', 'Settings']]],
     ['Moderation', [['moderation', '◇', 'Moderation & security'], ['verification', '✓', 'Verification'], ['cases', '⚖', 'Cases'], ['tickets', '▱', 'Tickets'], ['logs', '▤', 'Logs'], ['audit', '↺', 'Settings audit']]],
@@ -31,7 +31,7 @@ export function layout({ title, session, body, guild = null, tab = null, flash =
     ['Automation', [['freegames', '🎮', 'Free games'], ['rss', '▧', 'RSS feeds'], ['status', '📡', 'Server status'], ['ai', '✦', 'AI chat'], ['digest', '▣', 'Digest']]],
   ];
   return html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${title} · Outpost Head Bot</title><link rel="stylesheet" href="/static/app.css"><link rel="icon" href="/static/favicon.svg"></head>
+<title>${title} · Outpost Head Bot</title><link rel="stylesheet" href="/static/app.css${cssVersion ? '?v=' + cssVersion : ''}"><link rel="icon" href="/static/favicon.svg"></head>
 <body><div class="wrap">
 <header class="top"><a class="brand" href="/"><span class="logo">◆</span><span>Head Bot<small>Outpost control deck</small></span></a><span class="spacer"></span>
 ${session ? html`<span class="who"><span class="avatar">${initials(session.user.global_name ?? session.user.username)}</span>${session.user.global_name ?? session.user.username}</span>
@@ -44,6 +44,12 @@ ${guild ? html`<div class="layout"><nav class="side" aria-label="Dashboard"><div
 }
 
 const SETTING_LABELS = {
+  afk: 'Away messages',
+  crossspam: 'Cross-channel spam protection',
+  crossspamaccounts: 'Cross-spam account threshold',
+  crossspamchannels: 'Cross-spam channel threshold',
+  ticketforms: 'Ticket intake questions',
+  weeklyboard: 'Weekly XP leaderboard',
   aichannels: 'AI reply channels',
   aichat: 'AI chat',
   aicooldown: 'Reply cooldown',
@@ -134,12 +140,14 @@ const SETTING_LABELS = {
   welcomeon: 'Welcome messages',
 };
 
-export function settingRow({ key, def, value, custom, csrf, action, options = {}, channelSetup = null, revision = null, label = SETTING_LABELS[key] ?? key, multiline = false }) {
+export const settingLabel = (key) => Object.hasOwn(SETTING_LABELS, key) ? SETTING_LABELS[key] : key;
+
+export function settingRow({ key, def, value, custom, csrf, action, options = {}, channelSetup = null, revision = null, label = settingLabel(key), multiline = false }) {
   const isChan = (c, v) => c.id === String(v) || c.name.toLowerCase() === String(v).toLowerCase(); // a stored channel is an ID (older ones a name)
   const missing = value && ((def.type === 'channel' && !(options.channels ?? []).some((c) => isChan(c, value))) || (def.type === 'role' && !(options.roles ?? []).some((r) => r.name.toLowerCase() === String(value).toLowerCase())));
   const control = (() => {
     switch (def.type) {
-      case 'bool': return html`<label class="switch"><input type="hidden" name="value" value="off"><input type="checkbox" name="value" value="on" ${value ? 'checked' : ''}>${value ? 'ON' : 'OFF'}</label>`;
+      case 'bool': return html`<label class="switch"><input type="hidden" name="value" value="off"><input type="checkbox" name="value" value="on" aria-label="${label}" ${value ? 'checked' : ''}><span class="switch-off" aria-hidden="true">Off</span><span class="switch-on" aria-hidden="true">On</span></label>`;
       case 'channel': return html`<select name="value"><option value="">(not set)</option>${(options.channels ?? []).map((c) => html`<option value="${c.id}" ${value && isChan(c, value) ? 'selected' : ''}>#${c.name}</option>`)}${value && !(options.channels ?? []).some((c) => isChan(c, value)) ? html`<option value="" selected>#${value} (missing)</option>` : ''}</select>`;
       case 'channels': return html`<select name="value" multiple>${(options.channels ?? []).map((c) => html`<option value="${c.id}" ${(value ?? []).some((v) => String(v).toLowerCase() === c.name.toLowerCase() || v === c.id) ? 'selected' : ''}>#${c.name}</option>`)}</select>`;
       case 'role': return html`<select name="value"><option value="">(not set)</option>${(options.roles ?? []).map((r) => html`<option value="${r.id}" ${String(value ?? '').toLowerCase() === r.name.toLowerCase() ? 'selected' : ''}>@${r.name}</option>`)}${value && !(options.roles ?? []).some((r) => r.name.toLowerCase() === String(value).toLowerCase()) ? html`<option value="" selected>@${value} (missing)</option>` : ''}</select>`;

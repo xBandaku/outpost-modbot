@@ -139,7 +139,7 @@ for (const row of rows) {
   row.addEventListener('change', changed);
 }
 
-for (const row of document.querySelectorAll('.settings-grid > form.row')) {
+for (const row of rows) {
   const save = row.querySelector('button[value=save]');
   if (!save) continue;
   save.disabled = true;

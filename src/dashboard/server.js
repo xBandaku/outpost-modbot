@@ -2,10 +2,10 @@
 // Sign-in: Outpost OAuth2 (code + PKCE + client secret, scopes identify+guilds). Access to a server
 // needs Manage Server (or Administrator/owner), checked through the bot's own view of the member.
 import { readFileSync } from 'node:fs';
-import { createHmac } from 'node:crypto';
+import { createHash, createHmac } from 'node:crypto';
 import { ChannelType, PermissionFlags } from '@fluxerjs/core';
 import { html } from './html.js';
-import { layout, landing, settingRow, md, when, initials, moduleTabs } from './views.js';
+import { layout as renderLayout, landing, settingRow, settingLabel, md, when, initials, moduleTabs } from './views.js';
 import { Limiter, Sessions, cookie, parseCookies, pkcePair, randomId, readForm, safeEqual, sign, unsign } from './security.js';
 import { SETTABLE, parseSetting, getPath } from '../settings.js';
 import { STORES } from '../freegames.js';
@@ -36,6 +36,8 @@ const CHANNEL_TEMPLATES = new Map([
 ]);
 
 const CSS = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+const CSS_VERSION = createHash('sha256').update(CSS).digest('hex').slice(0, 12);
+const layout = (options) => renderLayout({ ...options, cssVersion: CSS_VERSION });
 const SETTINGS_JS = readFileSync(new URL('./settings-client.js', import.meta.url), 'utf8');
 const OVERVIEW_JS = readFileSync(new URL('./overview-client.js', import.meta.url), 'utf8');
 const ENTITY_PICKER_JS = readFileSync(new URL('./entity-picker.js', import.meta.url), 'utf8');
@@ -50,6 +52,7 @@ const MEMBER_SETTINGS = new Map([
 ]);
 const FAVICON = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><polygon points="8,2 24,2 31,16 24,30 8,30 1,16" fill="#04060c" stroke="#00f0ff" stroke-width="2"/><text x="16" y="21" font-size="14" text-anchor="middle" fill="#ff2bd6" font-family="monospace">H</text></svg>';
 const TEXT_TYPES = new Set([0, 5, 15]);
+const isPostableChannel = (channel) => TEXT_TYPES.has(channel?.type) && channel.type !== ChannelType.GuildForum;
 
 /** Extra dashboard-only settings (not in !set) for the AI chat and free games tabs. */
 export const EXTRA = {
@@ -61,7 +64,7 @@ export const EXTRA = {
 };
 const ALL_DEFS = { ...SETTABLE, ...EXTRA };
 const SECTIONS = [
-  ['Channels', (k, d) => ['channel', 'channels'].includes(d.type) || k === 'prefix' || k === 'welcomemessage'],
+  ['Channels', (k, d) => ['channel', 'channels', 'text'].includes(d.type)],
   ['Roles', (k, d) => ['role', 'roles'].includes(d.type)],
   ['Switches', (k, d) => d.type === 'bool'],
   ['Limits & actions', (k, d) => ['number', 'choice'].includes(d.type)],
@@ -132,7 +135,7 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
   /** Channel picker: a required "choose a channel" placeholder, preselecting the first channel whose name fits the purpose. */
   const FEED_CHANNELS = [/^announcements?$/, /patch|update|news/, /announce/];
   const channelSelect = (guild, name, prefer = FEED_CHANNELS) => {
-    const chans = channelsOf(guild).filter((c) => c.type !== 15);
+    const chans = channelsOf(guild).filter((c) => c.type !== ChannelType.GuildForum);
     const pick = prefer.map((re) => chans.find((c) => re.test(c.name.toLowerCase()))).find(Boolean);
     return html`<select name="${name}" required><option value="" ${pick ? '' : 'selected'} disabled>— choose a channel —</option>${chans.map((c) => html`<option value="${c.id}" ${pick?.id === c.id ? 'selected' : ''}>#${c.name}</option>`)}</select>`;
   };
@@ -140,18 +143,35 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
   const namesOf = (guild) => ({ user: (id) => { const m = guild.members?.get?.(id); return m ? (m.displayName ?? m.user?.globalName ?? m.user?.username) : null; }, channel: (id) => guild.channels?.get?.(id)?.name ?? null, role: (id) => guild.roles?.get?.(id)?.name ?? null });
   const userName = (guild, id) => { const m = guild.members?.get?.(id); return m?.displayName ?? m?.user?.globalName ?? m?.user?.username ?? (id ? `…${String(id).slice(-6)}` : '—'); };
 
+  function auditValue(guild, key, value) {
+    const type = ALL_DEFS[key]?.type;
+    if (!value || !['channel', 'channels', 'role', 'roles'].includes(type)) return showValue(value);
+    const resolve = type.startsWith('channel') ? ctx.findChannel : (server, ref) => server.roles?.get?.(ref) ?? ctx.findRole(server, ref);
+    const prefix = type.startsWith('channel') ? '#' : '@';
+    const format = (ref) => {
+      if (typeof ref !== 'string') return showValue(ref);
+      const target = resolve(guild, ref);
+      return target ? prefix + target.name : showValue(ref);
+    };
+    return Array.isArray(value) ? showValue(value.map(format)) : format(value);
+  }
+
   function rowsFor(guild, keys, csrf, action) {
     const cfg = ctx.settings.for(guild.id);
     const over = ctx.settings.overrides(guild.id);
     const options = { channels: channelsOf(guild), roles: rolesOf(guild) };
     return keys.map((key) => {
       const value = getPath(cfg, ALL_DEFS[key].path);
-      const channelSetup = planChannel(guild, key, value, options.channels, cfg);
+      const type = ALL_DEFS[key].type;
+      const resolveChannel = (ref) => ctx.findChannel(guild, ref)?.id ?? ref;
+      const displayValue = type === 'channel' ? resolveChannel(value)
+        : type === 'channels' && Array.isArray(value) ? value.map(resolveChannel) : value;
+      const channelSetup = planChannel(guild, key, displayValue, options.channels, cfg);
       const custom = ALL_DEFS[key].path in over;
       const welcomePage = action.endsWith('?back=welcome');
       const revision = action.endsWith('/settings') || welcomePage ? settingRevision(guild.id, key, value, custom) : null;
       const label = welcomePage ? MEMBER_SETTINGS.get(key) : undefined;
-      return settingRow({ key, def: ALL_DEFS[key], value, custom, csrf, action, options, channelSetup, revision, label, multiline: welcomePage && key.endsWith('message') });
+      return settingRow({ key, def: ALL_DEFS[key], value: displayValue, custom, csrf, action, options, channelSetup, revision, label, multiline: welcomePage && key.endsWith('message') });
     });
   }
 
@@ -303,11 +323,14 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
 <div class="module-grid">${modules.map(([category, title, description, tab, enabled]) => {
   const issue = setupIssue(title, enabled);
   const target = issue ? `/g/${guild.id}/${tab}#setting-${issue.key}` : `/g/${guild.id}/${tab}`;
-  return html`<article class="module-card" data-category="${category}" data-enabled="${Boolean(enabled)}"><div class="module-meta"><span>${category}</span><span class="tag ${issue ? 'warn' : enabled ? 'on' : 'off'}">${issue?.text ?? (enabled ? 'Enabled' : 'Off')}</span></div><h3>${title}</h3><p>${description}</p><a href="${target}" aria-label="Configure ${title}">${issue ? 'Review setup' : 'Configure'} →</a></article>`;
+  return html`<article class="module-card" data-category="${category}" data-enabled="${enabled ? 'true' : 'false'}"><div class="module-meta"><span>${category}</span><span class="tag ${issue ? 'warn' : enabled ? 'on' : 'off'}">${issue?.text ?? (enabled ? 'Enabled' : 'Off')}</span></div><h3>${title}</h3><p>${description}</p><a href="${target}" aria-label="Configure ${title}">${issue ? 'Review setup' : 'Configure'} →</a></article>`;
 })}</div></section>
 <script src="/static/overview.js" defer></script>
 <div class="mt20">
-<div class="panel"><h2>Recent setting changes</h2>${audit.length ? html`<table>${audit.map((e) => html`<tr><td class="mono">${e.setting}</td><td>${showValue(e.value).length > 60 ? `${showValue(e.value).slice(0, 57)}…` : showValue(e.value)}</td><td class="muted">${e.source}</td></tr>`)}</table>` : html`<p class="muted">None yet.</p>`}
+<div class="panel"><h2>Recent setting changes</h2>${audit.length ? html`<table>${audit.map((e) => {
+  const value = auditValue(guild, e.setting, e.value);
+  return html`<tr><td>${settingLabel(e.setting)}</td><td>${value.length > 60 ? `${value.slice(0, 57)}…` : value}</td><td class="muted">${e.source}</td></tr>`;
+})}</table>` : html`<p class="muted">None yet.</p>`}
 <h2 class="mt18">Backups</h2><p class="muted">Nightly local backup on the VPS${off?.enabled ? html` · off-site copy via <b>${off.type}</b>: ${off.last ? html`last ${when(off.last.at)}` : 'none yet'}${off.lastError ? html` <span class="tag bad">failed ${when(off.lastError.at)}</span>` : ''}` : html` · <span class="tag warn">off-site copies not configured</span>`}</p></div></div>`;
     },
 
@@ -398,7 +421,7 @@ ${groups.map(([title, active, keys]) => html`<details class="panel"><summary>${t
     async tickets({ guild, session }) {
       const cfg = ctx.settings.for(guild.id);
       const categories = ctx.ticketPanelCategories?.() ?? cfg.tickets?.categories ?? [];
-      const open = Object.values(ctx.supportThreads?.() ?? {}).filter((entry) => entry.guildId === guild.id && entry.kind === 'ticket');
+      const open = Object.values(ctx.supportThreads?.() ?? {}).filter((entry) => entry.guildId === guild.id && entry.kind === 'ticket' && !entry.closed);
       return html`<h1>Tickets</h1><section class="panel"><h2>Panel setup</h2>
 ${rowsFor(guild, ['tickets'], session.csrf, `/g/${guild.id}/settings?back=tickets`)}
 ${cfg.tickets?.enabled && ctx.postTicketPanel ? html`<form class="ticket-wizard" method="post" action="/g/${guild.id}/tickets/panel">
@@ -482,16 +505,17 @@ ${SECTIONS.map(([title, test]) => html`<div class="panel settings-section"><h2>$
     async freegames({ guild, session }) {
       const cfg = ctx.settings.for(guild.id).freeGames ?? {};
       const stores = cfg.stores ?? [];
+      const menuChannelId = ctx.findChannel(guild, cfg.channel)?.id;
       const hist = (ctx.freeGames?.store?.data?.history ?? []).filter((h) => h.guildId === guild.id).slice(-25).reverse();
       const upcoming = ctx.freeGames?.latest?.upcoming ?? [];
       const action = `/g/${guild.id}/settings?back=freegames`;
       return html`<h1>Free game <span class="glow">alerts</span></h1><p class="sub">Posts free-to-keep games from Epic, Steam, GOG and more. Checked every ${cfg.pollMinutes ?? 30} minutes.</p>
 <div class="panel"><h2>Alert settings</h2>${rowsFor(guild, ['freegameson', 'freegames', 'freegamesping', 'freegamesupcoming'], session.csrf, action)}
 <form method="post" action="/g/${guild.id}/freegames/stores" class="row"><input type="hidden" name="csrf" value="${session.csrf}"><div class="k">Stores to follow</div>
-<div class="checks"><label><input type="checkbox" name="store" value="all" ${stores.includes('all') ? 'checked' : ''}> all</label>${Object.entries(STORES).filter(([k]) => k !== 'other').map(([k, n]) => html`<label><input type="checkbox" name="store" value="${k}" ${stores.includes(k) ? 'checked' : ''}> ${n}</label>`)}</div>
+<div class="checks"><label><input type="checkbox" name="store" value="all" ${stores.includes('all') ? 'checked' : ''}> all</label>${Object.entries(STORES).map(([k, n]) => html`<label><input type="checkbox" name="store" value="${k}" ${stores.includes(k) ? 'checked' : ''}> ${n}</label>`)}</div>
 <div class="actions"><button class="btn small">Save</button></div></form></div>
 <div class="cols"><div class="panel"><h2>Actions</h2><form method="post" action="/g/${guild.id}/freegames/check" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}"><button class="btn">⟳ Check stores now</button></form>
-<form method="post" action="/g/${guild.id}/freegames/rolemenu" class="inline-form mt16"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post the store ping-role menu in<select name="channel">${channelsOf(guild).map((c) => html`<option value="${c.id}" ${c.id === cfg.channel || c.name === cfg.channel ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post menu</button></form></div>
+<form method="post" action="/g/${guild.id}/freegames/rolemenu" class="inline-form mt16"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post the store ping-role menu in<select name="channel" required><option value="">Choose a channel</option>${channelsOf(guild).filter((c) => c.type !== ChannelType.GuildForum).map((c) => html`<option value="${c.id}" ${c.id === menuChannelId ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post menu</button></form></div>
 <div class="panel"><h2>Next on Epic</h2>${upcoming.length ? html`<table>${upcoming.map((u) => html`<tr><td><a href="${u.url}" target="_blank" rel="noopener noreferrer">${u.title}</a></td><td class="muted">${when(u.startsAt)}</td></tr>`)}</table>` : html`<p class="muted">Nothing announced yet.</p>`}</div></div>
 <div class="panel"><h2>Recently posted</h2>${hist.length ? html`<table><tr><th>Game</th><th>Store</th><th>Posted</th><th></th></tr>${hist.map((h) => html`<tr><td>${h.upcoming ? '🔜 ' : ''}<a href="${h.url}" target="_blank" rel="noopener noreferrer">${h.title}</a></td><td>${h.store}</td><td class="muted">${when(h.at)}</td><td>${h.messageId ? html`<a href="${ctx.messageUrl(guild.id, h.channelId, h.messageId)}" target="_blank" rel="noopener noreferrer">jump ↗</a>` : ''}</td></tr>`)}</table>` : html`<p class="muted">Nothing posted yet.</p>`}</div>`;
     },
@@ -517,14 +541,17 @@ ${SECTIONS.map(([title, test]) => html`<div class="panel settings-section"><h2>$
       const servers = ss?.serversOf(guild.id) ?? [];
       const panel = ss?.panelOf(guild.id);
       const o = ss?.options() ?? {};
-      return html`<h1>Game server <span class="glow">status</span></h1><p class="sub">A self-updating panel in #${o.channel ?? 'server-status'}, refreshed every ${o.intervalMinutes ?? 2} minutes. ${panel ? html`<a href="${ctx.messageUrl(guild.id, panel.channelId, panel.messageId)}" target="_blank" rel="noopener noreferrer">Open the panel ↗</a>` : html`<span class="tag warn">no panel posted yet</span>`}</p>
+      const postedChannel = guild.channels.get(panel?.channelId);
+      const configuredChannel = ctx.findChannel(guild, o.channel ?? 'server-status');
+      const destination = isPostableChannel(postedChannel) ? postedChannel : configuredChannel;
+      return html`<h1>Game server <span class="glow">status</span></h1><p class="sub">The panel refreshes every ${o.intervalMinutes ?? 2} minutes. ${panel && postedChannel ? html`<a href="${ctx.messageUrl(guild.id, panel.channelId, panel.messageId)}" target="_blank" rel="noopener noreferrer">Open the panel in #${postedChannel.name} ↗</a>` : html`<span class="tag warn">${panel ? 'panel channel missing' : 'no panel posted yet'}</span>`}</p>
 <div class="panel"><h2>Servers</h2>${servers.length ? html`<table><tr><th>Server</th><th>Address</th><th>State</th><th>Players</th><th></th></tr>${servers.map((s) => { const r = ss.results[s.id]; return html`<tr><td><b>${s.name}</b> <span class="mono muted">#${s.id}</span></td><td class="mono">${s.type} ${s.url ?? `${s.host}:${s.port}`}</td>
 <td><span class="dot ${!r ? 'idle' : r.online ? 'up' : 'down'}"></span>${!r ? 'checking' : r.online ? `online${r.ping != null ? ` · ${r.ping} ms` : ''}` : `offline${r.error ? ` · ${r.error}` : ''}`}</td><td>${r?.players != null ? `${r.players}${r.maxPlayers ? `/${r.maxPlayers}` : ''}` : '—'}</td>
 <td><form method="post" action="/g/${guild.id}/status/remove"><input type="hidden" name="csrf" value="${session.csrf}"><input type="hidden" name="id" value="${s.id}"><button class="btn small danger">Remove</button></form></td></tr>`; })}</table>` : html`<p class="muted">No game servers yet.</p>`}</div>
 <div class="cols"><div class="panel"><h2>Add a server</h2><form method="post" action="/g/${guild.id}/status/add" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}">
 <label>Name<input type="text" name="name" maxlength="60" required placeholder="ARK PvE"></label><label>Type<select name="type">${Object.keys(STATUS_TYPES).map((t) => html`<option value="${t}">${t}</option>`)}</select></label><label>Address<input type="text" name="address" required placeholder="host:port or URL"></label><button class="btn">Add</button></form>
 <p class="muted mt12">a2s = Steam query port (ARK, most Steam servers) · palworld = REST API port 8212, password in the bot's .env as PALWORLD_ADMIN_PASSWORD · tcp = port check · http = URL check (Dune: Awakening is hosted by Funcom, so only http/tcp checks work).</p></div>
-<div class="panel"><h2>Panel</h2><form method="post" action="/g/${guild.id}/status/panel" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post (or re-post) the panel in<select name="channel">${channelsOf(guild).map((c) => html`<option value="${c.id}" ${c.id === o.channel || c.name === (o.channel ?? 'server-status') ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post panel</button></form></div></div>`;
+<div class="panel"><h2>Panel</h2><form method="post" action="/g/${guild.id}/status/panel" class="inline-form"><input type="hidden" name="csrf" value="${session.csrf}"><label>Post (or re-post) the panel in<select name="channel" required><option value="">Choose a channel</option>${channelsOf(guild).filter(isPostableChannel).map((c) => html`<option value="${c.id}" ${c.id === destination?.id ? 'selected' : ''}>#${c.name}</option>`)}</select></label><button class="btn mag">Post panel</button></form></div></div>`;
     },
 
     async ai({ guild, session }) {
@@ -584,15 +611,18 @@ ${rowsFor(guild, ['logignore'], session.csrf, `/g/${guild.id}/settings?back=logs
 <div class="panel">${list.length ? html`<table><tr><th>When</th><th>Channel</th><th>Entry</th></tr>${list.map((e) => html`<tr><td class="muted nowrap">${when(e.at)}</td><td class="mono">#${ctx.findChannel(guild, e.channel)?.name ?? e.channel}${e.posted === false ? html`<br><span class="tag warn" title="the channel is missing or the bot can't post there">not delivered</span>` : ''}</td><td><b>${e.title}</b><div>${md(e.description, namesOf(guild))}</div>${e.fields?.length ? html`<div class="muted">${e.fields.map((f, i) => html`${i ? ' · ' : ''}${f.name}: ${md(f.value, namesOf(guild))}`)}</div>` : ''}</td></tr>`)}</table>` : html`<p class="muted">Nothing logged yet.</p>`}</div>`;
     },
 
-    async audit({ guild, url }) {
+    async audit({ guild, session, url }) {
+      const actorName = (id) => id === session.user.id
+        ? session.user.global_name ?? session.user.username
+        : userName(guild, id);
       const query = url.searchParams.get('q')?.trim() ?? '';
       const setting = url.searchParams.get('setting')?.trim() ?? '';
       const actor = url.searchParams.get('actor')?.trim() ?? '';
       const since = url.searchParams.get('since') ?? '';
       const list = (ctx.settingsAudit?.list(guild.id, 200) ?? []).filter((entry) =>
-        (!query || [entry.setting, userName(guild, entry.by), entry.by, entry.source].some((value) => String(value ?? '').toLowerCase().includes(query.toLowerCase())))
-        && entry.setting.toLowerCase().includes(setting.toLowerCase())
-        && (!actor || [userName(guild, entry.by), entry.by].some((value) => String(value).toLowerCase().includes(actor.toLowerCase())))
+        (!query || [entry.setting, settingLabel(entry.setting), actorName(entry.by), entry.by, entry.source].some((value) => String(value ?? '').toLowerCase().includes(query.toLowerCase())))
+        && [entry.setting, settingLabel(entry.setting)].some((value) => value.toLowerCase().includes(setting.toLowerCase()))
+        && (!actor || [actorName(entry.by), entry.by].some((value) => String(value).toLowerCase().includes(actor.toLowerCase())))
         && (!since || entry.at.slice(0, 10) >= since));
       const groups = new Map();
       for (const [index, entry] of list.entries()) {
@@ -600,11 +630,19 @@ ${rowsFor(guild, ['logignore'], session.csrf, `/g/${guild.id}/settings?back=logs
         if (!groups.has(key)) groups.set(key, []);
         groups.get(key).push(entry);
       }
-      const changes = (entries) => html`<table><thead><tr><th scope="col">When</th><th scope="col">Setting</th><th scope="col">Change</th><th scope="col">By</th><th scope="col">Via</th></tr></thead><tbody>${entries.map((e) => html`<tr><td class="muted">${when(e.at)}</td><td class="mono">${e.setting}</td><td>${showValue(e.old)} → <b>${showValue(e.value)}</b>${e.reset ? html` <span class="tag off">reset</span>` : ''}</td><td>${userName(guild, e.by)}</td><td>${e.source}</td></tr>`)}</tbody></table>`;
+      const columns = html`<colgroup><col class="audit-when"><col class="audit-setting"><col class="audit-change"><col class="audit-actor"><col class="audit-source"></colgroup>
+<thead><tr><th scope="col">When</th><th scope="col">Setting</th><th scope="col">Change</th><th scope="col">By</th><th scope="col">Via</th></tr></thead>`;
+      const change = (e) => html`<tr class="audit-entry" data-day="${e.at.slice(0, 10)}"><td class="muted">${when(e.at)}</td><td>${settingLabel(e.setting)}</td><td>${auditValue(guild, e.setting, e.old)} → <b>${auditValue(guild, e.setting, e.value)}</b>${e.reset ? html` <span class="tag off">reset</span>` : ''}</td><td>${actorName(e.by)}</td><td>${e.source}</td></tr>`;
+      const rows = [...groups.values()].map((entries) => {
+        const [first] = entries;
+        if (!first.batchId) return change(first);
+        return html`<tr class="audit-batch-row"><td colspan="5"><details class="audit-batch"><summary><span>${when(first.at)}</span><span>Saved settings</span><span>${entries.length} ${entries.length === 1 ? 'change' : 'changes'}</span><span>${actorName(first.by)}</span><span>${first.source}</span></summary>
+<table class="audit-table audit-batch-table">${columns}<tbody>${entries.map(change)}</tbody></table></details></td></tr>`;
+      });
       return html`<h1>Settings <span class="glow">audit</span></h1><p class="sub">Every change from <code>!set</code>, <code>!autosetup</code>, other commands and this dashboard.</p>
 <form class="panel audit-search" method="get"><div class="inline-form audit-filters"><label>Search history<input type="text" name="q" value="${query}" placeholder="Setting, user, or source"></label><div class="audit-filter-actions"><button class="btn" type="submit">Apply filters</button><a href="/g/${guild.id}/audit">Clear</a></div></div>
 <details ${setting || actor || since ? 'open' : ''}><summary>More filters</summary><div class="inline-form audit-filters"><label>Setting<input type="text" name="setting" value="${setting}"></label><label>Changed by<input type="text" name="actor" value="${actor}"></label><label>Since (UTC)<input type="date" name="since" value="${since}"></label></div></details></form>
-<div class="panel">${list.length ? [...groups.values()].map((entries) => entries[0].batchId ? html`<details class="audit-batch"><summary>${userName(guild, entries[0].by)} · ${entries.length} ${entries.length === 1 ? 'change' : 'changes'} in batch · ${when(entries[0].at)}</summary>${changes(entries)}</details>` : changes(entries)) : html`<p class="muted">No matching changes.</p>`}</div>`;
+<div class="panel">${list.length ? html`<table class="audit-table">${columns}<tbody>${rows}</tbody></table>` : html`<p class="muted">No matching changes.</p>`}</div>`;
     },
   };
 
@@ -837,16 +875,16 @@ ${rowsFor(guild, ['logignore'], session.csrf, `/g/${guild.id}/settings?back=logs
     },
     async settings({ guild, session, form, url }) {
       const op = form.get('op');
-      if (op === 'create-channel' || op === 'link-channel') return [url.searchParams.get('back') === 'verification' ? 'verification' : 'settings', await createSettingsChannel(guild, session, form.get('key'), op === 'link-channel')];
+      const backTab = ['freegames', 'ai', 'digest', 'welcome', 'moderation', 'tickets', 'voice', 'levels', 'logs', 'verification'].includes(url.searchParams.get('back')) ? url.searchParams.get('back') : 'settings';
+      if (op === 'create-channel' || op === 'link-channel') return [backTab, await createSettingsChannel(guild, session, form.get('key'), op === 'link-channel')];
       const { path, value, reset, message } = parseDashboardSetting(guild, form);
       const meta = { by: session.user.id, source: 'dashboard' };
       if (reset) ctx.settings.reset(guild.id, path, meta);
       else ctx.settings.set(guild.id, path, value, meta);
-      const backTab = ['freegames', 'ai', 'digest', 'welcome', 'moderation', 'tickets', 'voice', 'levels', 'logs', 'verification'].includes(url.searchParams.get('back')) ? url.searchParams.get('back') : 'settings';
       return [backTab, `Saved: ${message}`];
     },
     async 'freegames/stores' ({ guild, session, form }) {
-      const picked = form.getAll('store').filter((s) => s === 'all' || s in STORES);
+      const picked = form.getAll('store').filter((s) => s === 'all' || Object.hasOwn(STORES, s));
       if (!picked.length) throw new Error('pick at least one store');
       ctx.settings.set(guild.id, 'freeGames.stores', picked.includes('all') ? ['all'] : picked, { by: session.user.id, source: 'dashboard' });
       return ['freegames', `Following: ${picked.join(', ')}`];
@@ -859,7 +897,7 @@ ${rowsFor(guild, ['logignore'], session.csrf, `/g/${guild.id}/settings?back=logs
     async 'freegames/rolemenu' ({ guild, session, form }) {
       if (!lim.heavy.allow(`menu:${guild.id}`)) throw new Error('slow down: try again in a minute');
       const channel = guild.channels.get?.(form.get('channel'));
-      if (!channel) throw new Error('pick a channel');
+      if (!isPostableChannel(channel)) throw new Error('pick a text channel');
       const r = await ctx.freeGames.postRoleMenu(guild, channel.id, session.user.id, 'dashboard');
       return ['freegames', `Role menu posted in #${channel.name}${r?.created?.length ? ` (${r.created.length} roles created)` : ''}`];
     },
@@ -893,9 +931,9 @@ ${rowsFor(guild, ['logignore'], session.csrf, `/g/${guild.id}/settings?back=logs
       return ['status', `Removed ${s.name}`];
     },
     async 'status/panel' ({ guild, form }) {
-      if (!lim.heavy.allow(`panel:${guild.id}`)) throw new Error('slow down: try again in a minute');
       const channel = guild.channels.get?.(form.get('channel'));
-      if (!channel) throw new Error('pick a channel');
+      if (!isPostableChannel(channel)) throw new Error('pick a text channel');
+      if (!lim.heavy.allow(`panel:${guild.id}`)) throw new Error('slow down: try again in a minute');
       await ctx.serverStatus.postPanel(guild, channel);
       return ['status', `Panel posted in #${channel.name}`];
     },
