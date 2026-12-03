@@ -356,10 +356,14 @@ export function setupSupport(ctx) {
         return false;
       });
     }
+    if (sent && !entry.transcriptSaved) {
+      entry.transcriptSaved = true;
+      open.save();
+    }
+    await client.channels.send(thread.id, `⛔ Closed by <@${moderator.id}>: ${entry.closed?.reason ?? reason}${sent ? '' : ' (⚠️ transcript could not be saved)'}`).catch(() => {});
+    if (!await ctx.closeThreadChannel(thread)) throw new Error('Could not archive the thread. Please retry closing it.');
     delete open.data.threads[entryKey];
     open.save();
-    await client.channels.send(thread.id, `⛔ Closed by <@${moderator.id}>: ${entry.closed?.reason ?? reason}${sent ? '' : ' (⚠️ transcript could not be saved)'}`).catch(() => {});
-    await ctx.closeThreadChannel(thread);
     await ctx.log(guild, ticketLog(guild, entry), ctx.card({
       kind: 'create', title: `${entry.kind === 'modmail' ? '📬 Modmail' : '🎫 Ticket'} closed`, author: moderator.user,
       summary: `<@${moderator.id}> closed the ${entry.kind} with <@${entry.userId}>.`,
@@ -373,18 +377,27 @@ export function setupSupport(ctx) {
    * 1. removes the member from the thread and tells them, 2. frees them to open a new ticket,
    * 3. leaves a staff panel in the thread: 📜 save transcript · 🔓 reopen · ⛔ close for good.
    */
-  async function closeThread(guild, threadId, closer, reason) {
+  const closing = new Map();
+  function closeThread(guild, threadId, closer, reason) {
+    if (!closing.has(threadId)) {
+      const pending = closeOpenThread(guild, threadId, closer, reason).finally(() => closing.delete(threadId));
+      closing.set(threadId, pending);
+    }
+    return closing.get(threadId);
+  }
+
+  async function closeOpenThread(guild, threadId, closer, reason) {
     const found = byThread(threadId);
     if (!found) return false;
     const [entryKey, entry] = found;
     if (entry.closed) return false; // already waiting on the staff panel
-    const thread = await client.channels.resolve(threadId).catch(() => null);
+    const thread = await client.channels.resolve(threadId);
+    if (!thread) throw new Error('Could not resolve the support thread. Please retry closing it.');
     const user = await client.users.resolve(entry.userId).catch(() => null);
-    ctx.stat?.(entry.kind === 'modmail' ? 'modmailClose' : 'ticketClose');
-
     if (entry.kind === 'modmail') {
-      await user?.send(`✅ Your conversation with the **${guild.name}** staff team was closed. (${reason})\nSend another message any time to start a new one.`).catch(() => {});
       await finishThread(guild, entryKey, entry, thread, closer, reason);
+      ctx.stat?.('modmailClose');
+      await user?.send(`✅ Your conversation with the **${guild.name}** staff team was closed. (${reason})\nSend another message any time to start a new one.`).catch(() => {});
       return true;
     }
 
@@ -415,6 +428,7 @@ export function setupSupport(ctx) {
     delete open.data.threads[entryKey];
     open.data.threads[`closed:${threadId}`] = { ...entry, closed: { byId: closer.id, reason, at: Date.now() }, panelId: panel?.id ?? null };
     open.save();
+    ctx.stat?.('ticketClose');
     await user?.send(`✅ Your **${entry.category ?? 'support'}** ticket in **${guild.name}** was closed${byMember ? '' : ` by staff (${reason})`}. React on the ticket panel any time to open a new one.`).catch(() => {});
     await ctx.log(guild, ticketLog(guild, entry), ctx.card({
       kind: 'update', title: '🔒 Ticket closed (waiting for staff)', author: closer.user,

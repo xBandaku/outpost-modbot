@@ -98,3 +98,14 @@ test('a failed room deletion can be retried after restart', async () => {
   assert.equal(await restarted.ctx.cleanupRooms(), 1);
   assert.ok(!w.channels.has(room.id));
 });
+
+test('a failed member lookup on hub entry skips room creation and cleans up the old room', async () => {
+  const w = world();
+  const joinHub = () => w.ctx.onVoice({ guild_id: G, user_id: 'u1', channel_id: 'hub' });
+  const oldRoom = await joinHub();
+  w.guild.members.resolve = async () => { throw new Error('member lookup unavailable'); };
+  assert.equal(await joinHub(), null);
+  assert.equal(w.created.length, 1);
+  assert.equal(w.moved.length, 1);
+  assert.deepEqual(w.deleted, [oldRoom.id]);
+});

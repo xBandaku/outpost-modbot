@@ -121,3 +121,15 @@ test('monitoring starts after an empty polling cycle', async () => {
   const patch = w.calls.find(([op]) => op === 'patch');
   assert.match(patch[2].embeds[0].fields[0].value, /Offline/);
 });
+
+test('concurrent additions respect the last game-server slot', async () => {
+  const w = world();
+  const api = w.ctx.serverStatus;
+  const max = api.options().maxServers;
+  const add = (i) => api.addServer(w.guild, { name: `Server ${i}`, type: 'a2s', address: 'ark.example:27015' });
+  for (let i = 0; i < max - 1; i++) await add(i);
+  const results = await Promise.allSettled([add(max), add(max + 1)]);
+  assert.equal(results.filter((r) => r.status === 'fulfilled').length, 1);
+  assert.match(results.find((r) => r.status === 'rejected').reason.message, /limit/);
+  assert.equal(api.serversOf(w.guild.id).length, max);
+});

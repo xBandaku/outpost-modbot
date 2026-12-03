@@ -93,18 +93,26 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
     }
   }
 
+  function checkSubscription(guildId, channelId, url) {
+    const mine = feedsOf(guildId);
+    if (mine.length >= opts.maxFeeds) throw new Error(`this server already has ${mine.length} feeds (the limit is ${opts.maxFeeds})`);
+    if (mine.some((f) => f.url === url && f.channelId === channelId)) throw new Error('that feed already posts in that channel');
+  }
+
   /** Validates and saves a new feed, posting its newest item as a preview. Throws a readable Error. */
   async function addFeed(guild, { url, channelId, name = null, by = null }) {
     const channel = guild.channels.get?.(channelId);
     if (!channel) throw new Error("that channel isn't in this server");
-    const mine = feedsOf(guild.id);
-    if (mine.length >= opts.maxFeeds) throw new Error(`this server already has ${mine.length} feeds (the limit is ${opts.maxFeeds})`);
-    if (mine.some((f) => f.url === url && f.channelId === channelId)) throw new Error('that feed already posts in that channel');
+    checkSubscription(guild.id, channelId, url);
     const { result: res, parsed } = await inspectFeed(url);
+    const feedUrl = res.url ?? url;
+    const feedName = name ?? await steamFeedName(feedUrl, parsed.title, fetchFn ?? ctx.fetch ?? fetch);
+    // Other additions may have completed while inspecting the feed or looking up its name.
+    checkSubscription(guild.id, channelId, feedUrl);
     const id = store.data.next++;
     const feed = {
-      id, guildId: guild.id, channelId, url: res.url ?? url, title: parsed.title, link: parsed.link, etag: res.etag ?? null,
-      name: name ?? (await steamFeedName(res.url ?? url, parsed.title, fetchFn ?? ctx.fetch ?? fetch)),
+      id, guildId: guild.id, channelId, url: feedUrl, title: parsed.title, link: parsed.link, etag: res.etag ?? null,
+      name: feedName,
       lastModified: res.lastModified ?? null, seen: parsed.items.map((i) => i.id).slice(0, Math.max(SEEN_CAP, parsed.items.length)), addedBy: by,
       addedAt: Date.now(), failures: 0, lastError: null, lastOk: Date.now(),
     };
@@ -113,7 +121,7 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
     if (latest) {
       feed.pending = [latest];
       store.save();
-      await deliverPending(feed);
+      await poll(feed);
     }
     store.save();
     return { feed, latest };

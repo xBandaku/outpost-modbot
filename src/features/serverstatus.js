@@ -112,7 +112,6 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
     type = String(type ?? '').toLowerCase();
     name = String(name ?? '').replace(/^"|"$/g, '').trim();
     if (!name || !(type in STATUS_TYPES) || !address) throw new Error(`give a name, a type (${Object.keys(STATUS_TYPES).join('/')}) and an address`);
-    if (entry.servers.length >= opts.maxServers) throw new Error(`this server already tracks ${entry.servers.length} game servers (limit ${opts.maxServers})`);
     let host; let port; let url = null;
     if (type === 'http') {
       try { const u = new URL(address); if (!/^https?:$/.test(u.protocol)) throw new Error(); host = u.hostname; port = Number(u.port) || (u.protocol === 'https:' ? 443 : 80); url = u.href; } catch { throw new Error('for http, give a full URL like https://example.com/health'); }
@@ -124,6 +123,7 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
     if (type === 'palworld' && !trusted(guild.id)) throw new Error(PALWORLD_TRUSTED_ONLY);
     const bad = await targetAllowed(guild.id, host);
     if (bad) throw new Error(bad);
+    if (entry.servers.length >= opts.maxServers) throw new Error(`this server already tracks ${entry.servers.length} game servers (limit ${opts.maxServers})`);
     const s = { id: store.data.next++, name: name.slice(0, 60), type, host, port, url, game: name, addedBy: by };
     entry.servers.push(s);
     store.save();

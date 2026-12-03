@@ -206,3 +206,36 @@ test('failed RSS delivery survives restart and an item leaving the feed', async 
   assert.equal(restarted.sent[0].body.embeds[0].toJSON().title, 'Undelivered');
   assert.equal(await restarted.ctx.rss.pollAll(), 0);
 });
+
+test('simultaneous adds store a single subscription and post each update once', async (t) => {
+  const srv = await feedServer();
+  t.after(() => srv.close());
+  const w = world();
+  const add = () => w.run(['add', srv.url, '<#111>']);
+  const replies = await Promise.all([add(), add()]);
+  assert.ok(replies.some((text) => text.includes('already posts')));
+  assert.equal(w.ctx.rss.feedsOf(w.guild.id).length, 1);
+  srv.state.items.push({ id: 2, title: 'Update' });
+  assert.equal(await w.ctx.rss.pollAll(), 1);
+  assert.equal(w.sent.length, 2);
+});
+
+test('a background poll shares an in-flight preview delivery', async (t) => {
+  const srv = await feedServer();
+  t.after(() => srv.close());
+  const w = world();
+  const send = w.ctx.client.channels.send;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  w.ctx.client.channels.send = async (...args) => {
+    started.resolve();
+    await release.promise;
+    return send(...args);
+  };
+  const adding = w.run(['add', srv.url, '<#111>']);
+  await started.promise;
+  const checking = w.ctx.rss.pollAll();
+  release.resolve();
+  await Promise.all([adding, checking]);
+  assert.equal(w.sent.length, 1);
+});

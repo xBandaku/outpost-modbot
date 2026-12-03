@@ -102,3 +102,20 @@ test('modmail never goes quiet: a DM that matches no server, or a server with mo
   assert.match(replies[0], /couldn't find a server we share/);
   assert.equal(w.sent.length, 0);
 });
+
+test('modmail closure can retry a thread lookup failure', async () => {
+  const w = fakeWorld();
+  const config = { prefix: '!', roles: { exempt: [] }, channels: {}, modmail: { enabled: true, channel: 'modmail' } };
+  const ctx = createContext({ client: w.client, config, dataDir: mkdtempSync(join(tmpdir(), 'modbot-')) });
+  setupSupport(ctx);
+  await ctx.onDirectMessage({ author: w.member, content: 'Help', attachments: new Map(), react: async () => {}, reply: async () => {} });
+  const resolve = w.client.channels.resolve;
+  w.client.channels.resolve = async () => { throw new Error('lookup unavailable'); };
+  const close = () => ctx.closeSupportThread(w.guild, 'thread1', { id: 'mod' }, 'Resolved');
+  await assert.rejects(close(), /lookup unavailable/);
+  assert.equal(w.dms.length, 0);
+  w.client.channels.resolve = resolve;
+  assert.equal(await close(), true);
+  assert.equal(w.dms.length, 1);
+  assert.equal(w.sent.filter((s) => s.payload?.files).length, 1);
+});

@@ -84,17 +84,18 @@ export function setupVoice(ctx, { now: clock = () => Date.now(), graceMs = EMPTY
       // Joined the hub: make their room and move them into it.
       const hub = guild.channels.get(after);
       if (o.enabled && hub?.type === ChannelType.GuildVoice && hub.name === o.hub && userId !== client.user?.id) {
-        const member = await guild.members.resolve(userId).catch(() => null);
-        const name = fill(o.name, { user: member?.user?.globalName || member?.user?.username || 'Someone' });
         let room = null;
         try {
+          const member = await guild.members.resolve(userId);
+          if (typeof member?.move !== 'function') throw new Error('Member unavailable');
+          const name = fill(o.name, { user: member.user?.globalName || member.user?.username || 'Someone' });
           room = await guild.createChannel({
             name, type: ChannelType.GuildVoice, parentId: hub.parentId ?? undefined,
             permissionOverwrites: [{ id: userId, type: MEMBER, allow: [P.ManageChannels, P.MoveMembers, P.Connect, P.ViewChannel] }],
           });
           roomsOf(guildId)[room.id] = { ownerId: userId, createdAt: clock() };
           store.save();
-          await member?.move?.(room.id);
+          await member.move(room.id);
           where.set(key, room.id);
           created = room;
         } catch (err) {

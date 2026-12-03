@@ -106,3 +106,12 @@ test('a failed staff panel leaves the ticket open and accessible', async () => {
   assert.ok(!w.log.includes(`remove ${MEMBER}`));
   assert.ok(!w.dms.some((text) => text.includes('was closed')));
 });
+
+test('overlapping member and moderator closures post one staff panel', async () => {
+  const w = world();
+  await openTicket(w);
+  await Promise.all([w.react('🔒', MEMBER, 'intro', 't1'), w.react('🔒', STAFF, 'intro', 't1')]);
+  assert.equal(w.sent.filter((s) => s.p?.embeds?.[0]?.data?.title === '🔒 Ticket closed').length, 1);
+  assert.equal(w.dms.filter((s) => s.includes('was closed')).length, 1);
+  assert.equal(w.store().threads['closed:t1'].panelId, 'panel1');
+});
