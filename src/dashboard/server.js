@@ -36,6 +36,8 @@ const CHANNEL_TEMPLATES = new Map([
 ]);
 
 const CSS = readFileSync(new URL('./style.css', import.meta.url), 'utf8');
+const FONTS = new Map(['/static/jetbrains-mono.ttf', '/static/jetbrains-mono-italic.ttf']
+  .map((path) => [path, readFileSync(new URL(path.replace('/static/', './'), import.meta.url))]));
 const CSS_VERSION = createHash('sha256').update(CSS).digest('hex').slice(0, 12);
 const layout = (options) => renderLayout({ ...options, cssVersion: CSS_VERSION });
 const SETTINGS_JS = readFileSync(new URL('./settings-client.js', import.meta.url), 'utf8');
@@ -92,7 +94,7 @@ export function createDashboard({ ctx, oauth, secret, publicUrl, version = '', s
   function send(res, status, body, headers = {}) {
     res.writeHead(status, {
       'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin',
-      'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'x-frame-options': 'DENY', 'content-security-policy': "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
       ...(secureCookies ? { 'strict-transport-security': 'max-age=31536000' } : {}), ...headers,
     });
     res.end(String(body));
@@ -1005,6 +1007,10 @@ ${mine.length ? html`<div class="grid">${mine.map((g) => html`<a class="guild" h
     if (path === '/healthz') { res.writeHead(200, { 'content-type': 'text/plain' }); return res.end('ok'); }
     if (!lim.ip.allow(ipOf(req))) return errorPage(res, 429, 'Too many requests. Slow down a little.');
     if (path === '/static/app.css') { res.writeHead(200, { 'content-type': 'text/css; charset=utf-8', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' }); return res.end(CSS); }
+    if (FONTS.has(path)) {
+      res.writeHead(200, { 'content-type': 'font/ttf', 'cache-control': 'public, max-age=3600', 'x-content-type-options': 'nosniff' });
+      return res.end(FONTS.get(path));
+    }
     if (path === '/static/settings.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(SETTINGS_JS); }
     if (path === '/static/overview.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(OVERVIEW_JS); }
     if (path === '/static/entity-picker.js') { res.writeHead(200, { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'no-cache', 'x-content-type-options': 'nosniff' }); return res.end(ENTITY_PICKER_JS); }

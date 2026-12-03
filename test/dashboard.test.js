@@ -507,6 +507,16 @@ test('sign-in: PKCE + state + client secret, then only manageable servers are li
   const landing = await w.req('/');
   assert.match(landing.text, /Sign in with Outpost/);
   assert.match(landing.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.match(landing.headers.get('content-security-policy'), /font-src 'self'/);
+  const stylesheet = await w.req('/static/app.css');
+  for (const file of ['jetbrains-mono.ttf', 'jetbrains-mono-italic.ttf']) {
+    const path = '/static/' + file;
+    assert.ok(stylesheet.text.includes(path));
+    const font = await w.req(path);
+    assert.equal(font.status, 200);
+    assert.equal(font.headers.get('content-type'), 'font/ttf');
+    assert.equal(font.text.slice(0, 4), '\x00\x01\x00\x00');
+  }
   assert.equal(landing.headers.get('x-frame-options'), 'DENY');
   assert.equal((await w.req('/g/100/settings')).location, '/', 'pages need a session');
   const login = await w.req('/login');
