@@ -1,4 +1,4 @@
-import { test } from 'node:test';
+import { beforeEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,10 @@ import { setupFreeGames, freeGameCard } from '../src/features/freegames.js';
 
 const fixture = (f) => JSON.parse(readFileSync(new URL(`./fixtures/${f}`, import.meta.url), 'utf8'));
 const NOW = Date.parse('2026-12-01T15:00:00Z'); // when the fixtures were captured
+
+beforeEach(({ mock }) => {
+  mock.method(Date, 'now', () => NOW);
+});
 
 test('Epic: only games whose promotion makes them free right now; always-free games and 20% sales are skipped', () => {
   const offers = parseEpic(fixture('epic-freegames.json'), NOW);
