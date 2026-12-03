@@ -14,7 +14,7 @@ export function normalizeChannelName(value) {
   const s = String(value ?? '').normalize('NFKC').trim().replace(/^<#(\d+)>$/, '$1').replace(/^#/, '');
   if (!s || /^\d+$/.test(s)) return s;
   return s
-    .replace(/^[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}\p{Emoji_Modifier_Base}\p{So}\p{Sk}\p{P}\p{S}\p{Z}\uFE0F\u200D\u20E3]+/u, '')
+    .replace(/^(?:[\p{Extended_Pictographic}\p{Emoji_Presentation}\p{Emoji_Modifier}\p{Emoji_Modifier_Base}\p{So}\p{Sk}\p{P}\p{S}\p{Z}]|\uFE0F|\u200D|\u20E3)+/u, '')
     .replace(/[\s\-_]+/g, '')
     .toLowerCase();
 }
