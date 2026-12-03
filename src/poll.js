@@ -19,6 +19,14 @@ export function parsePoll(args) {
   if (!question) return { error: 'Give a question.' };
   const labels = parts.filter(Boolean);
   if (parts.length && labels.length < 2) return { error: 'Give at least 2 options, separated by `|`.' };
+  return pollFromFields(question, labels, ms);
+}
+
+export function pollFromFields(question, labels, ms) {
+  question = question.trim();
+  if (!question) return { error: 'Give a question.' };
+  if (ms > MAX_POLL_MS) return { error: 'Polls can run for at most 30 days.' };
+  if (labels.length === 1) return { error: 'Give at least two options or leave them blank for Yes and No.' };
   if (labels.length > NUMBERS.length) return { error: `At most ${NUMBERS.length} options.` };
   const options = labels.length
     ? labels.map((label, i) => ({ emoji: NUMBERS[i], label: label.slice(0, 100) }))

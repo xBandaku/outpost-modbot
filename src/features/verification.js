@@ -5,12 +5,45 @@ import { Events } from '@fluxerjs/core';
 import { JsonFile } from '../jsonfile.js';
 import { accountAgeDays, formatAge } from '../raid.js';
 
+export function verificationRoleIsSafe(guild, role, P) {
+  const restricted = P.Administrator | P.ManageGuild | P.ManageRoles | P.ManageChannels | P.ManageMessages | P.BanMembers | P.KickMembers | P.ModerateMembers | P.ManageWebhooks | P.MentionEveryone;
+  return !!role && role.id !== guild.id && !role.managed
+    && (BigInt(role.permissions?.bitfield ?? role.permissions ?? 0) & restricted) === 0n;
+}
+
 export function setupVerification(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
   const v = ctx.live(() => config.verification ?? {});
   const EMOJI = v.emoji ?? '✅';
   const store = new JsonFile(join(ctx.dataDir, 'verification.json'), { panels: [] });
+  store.data.dashboardPanels ??= {};
   const strip = (e) => (e ?? '').replace(/️/g, '');
+
+  ctx.verificationPanelPreview = () => ({
+    message: v.message ?? `React with ${EMOJI} below to confirm you're a real person and unlock the rest of the server.`,
+    emoji: EMOJI,
+  });
+  ctx.postVerificationPanel = async (guild, channelId, roleId = null) => {
+    const { message } = ctx.verificationPanelPreview();
+    const panel = await client.channels.send(channelId, { embeds: [ctx.card({
+      kind: 'info', title: `👋 Welcome to ${guild.name}!`,
+      summary: message, details: ['By reacting you agree to follow the server rules.'],
+    })], allowedMentions: { parse: [] } });
+    try {
+      await panel.react(EMOJI);
+      store.data.panels.push(panel.id);
+      if (roleId) store.data.dashboardPanels[panel.id] = { guildId: guild.id, roleId };
+      try { store.save(); } catch (error) {
+        store.data.panels = store.data.panels.filter((id) => id !== panel.id);
+        delete store.data.dashboardPanels[panel.id];
+        throw error;
+      }
+    } catch (error) {
+      await panel.delete?.().catch(() => {});
+      throw error;
+    }
+    return panel;
+  };
 
   ctx.command({
     name: 'verifypanel', category: 'Setup', perm: P.ManageGuild, usage: 'verifypanel',
@@ -18,14 +51,7 @@ export function setupVerification(ctx) {
     run: async ({ message, guild }) => {
       const role = ctx.findRole(guild, config.roles.member);
       if (!role) return message.reply(`The **${config.roles.member}** role doesn't exist, so there's nothing to give.`);
-      const panel = await client.channels.send(message.channelId, { embeds: [ctx.card({
-        kind: 'info', title: `👋 Welcome to ${guild.name}!`,
-        summary: v.message ?? `React with ${EMOJI} below to confirm you're a real person and unlock the rest of the server.`,
-        details: ['By reacting you agree to follow the server rules.'],
-      })] });
-      await panel.react(EMOJI);
-      store.data.panels.push(panel.id);
-      store.save();
+      await ctx.postVerificationPanel(guild, message.channelId);
       ctx.markBotDeleted(message.id);
       await message.delete().catch(() => {});
     },
@@ -68,6 +94,8 @@ export function setupVerification(ctx) {
       if (!member || member.user?.bot) return;
       const role = ctx.findRole(guild, config.roles.member);
       if (!role) return console.warn(`[verify] role "${config.roles.member}" not found`);
+      const setup = store.data.dashboardPanels[p.messageId];
+      if (setup && (setup.guildId !== guild.id || setup.roleId !== role.id || !verificationRoleIsSafe(guild, role, P))) return;
       if (member.roles.cache.has?.(role.id) ?? member.roles.has?.(role.id)) return; // already in
 
       const age = accountAgeDays(member.id);

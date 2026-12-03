@@ -3,10 +3,22 @@
 // panels when those features are on. Then runs the permission self-check. Safe to run again.
 import { ChannelType } from '@fluxerjs/core';
 
+export function setupChannelPermissions(P, guild, botId, staffRoles, staffOnly) {
+  const bot = { id: botId, type: 1, allow: [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.AttachFiles, P.AddReactions, P.ManageMessages, P.ReadMessageHistory] };
+  if (staffOnly) return [
+    { id: guild.id, type: 0, deny: [P.ViewChannel] },
+    ...staffRoles.map((role) => ({ id: role.id, type: 0, allow: [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AddReactions] })),
+    bot,
+  ];
+  return [
+    { id: guild.id, type: 0, allow: [P.ViewChannel, P.ReadMessageHistory, P.AddReactions], deny: [P.SendMessages] },
+    bot,
+  ];
+}
+
 export function setupWizard(ctx) {
   const { config, PermissionFlags: P } = ctx;
   const ROLE = 0;
-  const MEMBER = 1;
 
   ctx.command({
     name: 'setup', category: 'Setup', perm: P.ManageGuild, usage: 'setup',
@@ -16,7 +28,6 @@ export function setupWizard(ctx) {
       const problems = [];
       const me = guild.members.me ?? (await guild.members.fetchMe());
       const staffRoles = (config.roles?.staff ?? []).map((n) => ctx.findRole(guild, n)).filter(Boolean);
-      const botBits = [P.ViewChannel, P.SendMessages, P.EmbedLinks, P.AttachFiles, P.AddReactions, P.ManageMessages, P.ReadMessageHistory];
       const step = async (label, fn) => {
         try { await fn(); } catch (err) { problems.push(`${label}: ${err.message}`); }
       };
@@ -37,11 +48,7 @@ export function setupWizard(ctx) {
       }
 
       // ---- private staff channels ----
-      const staffOnly = () => [
-        { id: guild.id, type: ROLE, deny: [P.ViewChannel] },
-        ...staffRoles.map((r) => ({ id: r.id, type: ROLE, allow: [P.ViewChannel, P.SendMessages, P.ReadMessageHistory, P.AddReactions] })),
-        { id: me.id, type: MEMBER, allow: botBits },
-      ];
+      const staffOnly = () => setupChannelPermissions(P, guild, me.id, staffRoles, true);
       const wanted = [
         [config.channels.modLog, 'cases, joins, server changes'],
         [config.channels.automodLog, 'automod, reports, alerts'],
@@ -67,10 +74,7 @@ export function setupWizard(ctx) {
         await step(`create #${name}`, async () => {
           const ch = await guild.createChannel({
             name, type: ChannelType.GuildText, topic,
-            permissionOverwrites: [
-              { id: guild.id, type: ROLE, allow: [P.ViewChannel, P.ReadMessageHistory, P.AddReactions], deny: [P.SendMessages] },
-              { id: me.id, type: MEMBER, allow: botBits },
-            ],
+            permissionOverwrites: setupChannelPermissions(P, guild, me.id, [], false),
           });
           await ctx.commands.get(command)?.run({ guild, message: { id: `setup-${name}`, channelId: ch.id, delete: async () => {}, reply: async () => {} } });
           done.push(`📌 Created **#${name}** and posted its panel`);

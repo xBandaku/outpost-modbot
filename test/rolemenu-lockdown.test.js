@@ -79,6 +79,25 @@ test('custom role menu: "pick one" swaps roles and removes the other reaction', 
   assert.deepEqual(w.removedReactions.at(-1), ['🔴', '11111']);
 });
 
+test('dashboard role menu links an existing message without editing or deleting it', async () => {
+  const w = roleWorld();
+  const guild = w.ctx.client.guilds.get(G);
+  guild.members.me.permissions = { has: () => true };
+  const original = { id: 'existing', author: { id: 'owner' }, react: async (emoji) => w.reacts.push(emoji) };
+  w.ctx.client.channels.fetchMessage = async () => original;
+  const args = { guild, moderator: { id: 'owner' }, channelId: 'c1', messageId: original.id, title: 'Colors', unique: false };
+  await assert.rejects(w.ctx.publishRoleMenu({ ...args, pairs: [{ emoji: '🔴', roleId: 'mod' }] }), /moderation or admin powers/);
+  const menu = await w.ctx.publishRoleMenu({ ...args, pairs: [{ emoji: '🔴', roleId: 'red' }] });
+  assert.deepEqual(w.reacts, ['🔴']);
+  assert.equal(menu.linked, true);
+  await assert.rejects(w.ctx.publishRoleMenu({ ...args, pairs: [{ emoji: '🔵', roleId: 'blue' }] }), /already has a role menu/);
+  await w.ctx.roleMenuToggle({ messageId: original.id, userId: '11111', emoji: { name: '🔴' }, reaction: { guildId: G } }, true);
+  assert.ok(w.have.has('red'));
+  original.delete = async () => assert.fail('Linked messages must survive menu removal');
+  await w.run(['delete', String(menu.number)]);
+  assert.equal(Object.keys(w.ctx.roleMenus()).length, 0);
+});
+
 test('lockdown all: locks only public text channels, skips logs and hidden ones; unlock all restores them', async () => {
   const mkChannel = (id, name, type, everyone) => {
     const cache = new Map(everyone ? [[G, { allow: { bitfield: 0n }, deny: { bitfield: everyone } }]] : []);

@@ -117,6 +117,7 @@ export function setupFun(ctx) {
   // ---------- giveaways ----------
 
   const giveaways = new GiveawayStore(join(ctx.dataDir, 'giveaways.json'));
+  ctx.listGiveaways = (guildId) => giveaways.file.data.giveaways.filter((giveaway) => giveaway.guildId === guildId);
   const GIFT = '🎉';
   const timers = new Map();
 

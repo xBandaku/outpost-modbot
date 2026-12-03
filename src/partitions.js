@@ -22,7 +22,7 @@ export const PARTITIONS = {
   'reminders.json': [{ path: 'reminders', kind: 'field' }],
   'schedules.json': [{ path: 'items', kind: 'field' }],
   'settings-audit.json': [{ path: 'entries', kind: 'field' }],
-  'support.json': [{ path: 'threads', kind: 'field' }],
+  'support.json': [{ path: 'threads', kind: 'field' }, { path: 'ticketPanels', kind: 'field' }],
   'logactions.json': [{ path: 'cards', kind: 'field' }],
   'logbook.json': [{ path: 'guilds', kind: 'key' }],
   'guard.json': [{ path: 'banned', kind: 'field' }],

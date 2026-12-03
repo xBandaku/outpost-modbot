@@ -11,6 +11,7 @@ export function setupPolls(ctx) {
   const { client, config, PermissionFlags: P } = ctx;
   const cfg = ctx.live(() => ({ channel: 'polls', pingRole: 'Polls', singleChoice: true, ...(config.polls ?? {}) }));
   const store = new JsonFile(join(ctx.dataDir, 'polls.json'), { polls: {} });
+  ctx.listPolls = (guildId) => Object.values(store.data.polls).filter((poll) => poll.guildId === guildId);
   const timers = new Map();
 
   const when = (t) => new Date(t).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'short' });
@@ -81,6 +82,33 @@ export function setupPolls(ctx) {
   }
   ctx.endPoll = endPoll;
 
+  async function publishPoll({ guild, channelId, parsed, authorName, role, dashboard = false }) {
+    const p = {
+      question: parsed.question, options: parsed.options, guildId: guild.id, channelId, authorName,
+      endsAt: parsed.ms ? Date.now() + parsed.ms : null, ended: false,
+    };
+    const sent = await client.channels.send(channelId, {
+      content: role ? `<@&${role.id}>` : undefined, embeds: [pollCard(p)],
+      ...(dashboard ? { allowedMentions: { parse: [] } } : {}),
+    });
+    try {
+      for (const option of p.options) await sent.react(option.emoji).catch((error) => {
+        if (dashboard) throw error;
+      });
+      store.data.polls[sent.id] = p;
+      store.save();
+    } catch (error) {
+      if (dashboard) {
+        delete store.data.polls[sent.id];
+        await sent.delete?.().catch(() => {});
+      }
+      throw error;
+    }
+    schedule(sent.id);
+    return sent;
+  }
+  ctx.publishDashboardPoll = (options) => publishPoll({ ...options, dashboard: true });
+
   ctx.command({
     name: 'poll', category: 'Fun', perm: P.ManageMessages, usage: 'poll [1h] Question? | option | option',
     description: 'start a poll in #polls (no options = yes/no, up to 10 options)',
@@ -89,16 +117,7 @@ export function setupPolls(ctx) {
       if (parsed.error) return message.reply(`${parsed.error}\nUsage: \`${config.prefix}poll 1d Best snack? | Chips | Cookies | Fruit\` or \`${config.prefix}poll Pizza tonight?\``);
       const channel = ctx.findChannel(guild, cfg.channel) ?? { id: message.channelId };
       const role = cfg.pingRole ? ctx.findRole(guild, cfg.pingRole) : null;
-      const p = {
-        question: parsed.question, options: parsed.options, guildId: guild.id, channelId: channel.id,
-        authorName: moderator.user?.globalName || moderator.user?.username || 'staff',
-        endsAt: parsed.ms ? Date.now() + parsed.ms : null, ended: false,
-      };
-      const sent = await client.channels.send(channel.id, { content: role ? `<@&${role.id}>` : undefined, embeds: [pollCard(p)] });
-      for (const o of p.options) await sent.react(o.emoji).catch(() => {});
-      store.data.polls[sent.id] = p;
-      store.save();
-      schedule(sent.id);
+      const sent = await publishPoll({ guild, channelId: channel.id, parsed, role, authorName: moderator.user?.globalName || moderator.user?.username || 'staff' });
       if (channel.id !== message.channelId) {
         await message.reply(`📊 Poll posted in <#${channel.id}>${parsed.ms ? `, ending in ${formatDuration(parsed.ms)}` : ''}. End it early with \`${config.prefix}endpoll ${sent.id}\`.`);
       } else {

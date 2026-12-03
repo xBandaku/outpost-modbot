@@ -26,6 +26,29 @@ export function setupVoice(ctx, { now: clock = () => Date.now(), graceMs = EMPTY
   const where = new Map(); // "guildId:userId" -> voice channel id they're in (from voice state updates)
   const occupants = (guildId, channelId) => [...where.entries()].filter(([k, c]) => c === channelId && k.startsWith(`${guildId}:`)).length;
   const roomsOf = (g) => (store.data.rooms[g] ??= {});
+  const pendingHubs = new Map();
+  const findHub = (guild, name) => [...guild.channels.values()].find((channel) => channel.type === ChannelType.GuildVoice && channel.name === name);
+  ctx.voiceOverview = (guild) => {
+    const { enabled, hub, name } = tv();
+    return {
+      enabled, hub, name, graceMs, channel: findHub(guild, hub),
+      rooms: Object.entries(store.data.rooms[guild.id] ?? {}).flatMap(([id, room]) => {
+        const channel = guild.channels.get(id);
+        return channel ? [{ id, name: channel.name, ownerId: room.ownerId, createdAt: room.createdAt }] : [];
+      }),
+    };
+  };
+  ctx.ensureVoiceHub = async (guild) => {
+    const { hub } = tv();
+    const existing = findHub(guild, hub);
+    if (existing) return { channel: existing, created: false };
+    if (pendingHubs.has(guild.id)) return { channel: await pendingHubs.get(guild.id), created: false };
+    const category = [...guild.channels.values()].find((channel) => channel.type === ChannelType.GuildCategory && /voice/i.test(channel.name ?? ''));
+    const creation = guild.createChannel({ name: hub, type: ChannelType.GuildVoice, parentId: category?.id });
+    pendingHubs.set(guild.id, creation);
+    try { return { channel: await creation, created: true }; }
+    finally { pendingHubs.delete(guild.id); }
+  };
 
   async function deleteIfEmpty(guild, channelId) {
     await new Promise((r) => setTimeout(r, graceMs));
@@ -53,7 +76,7 @@ export function setupVoice(ctx, { now: clock = () => Date.now(), graceMs = EMPTY
       let created = null;
       // Joined the hub: make their room and move them into it.
       const hub = guild.channels.get(after);
-      if (o.enabled && hub && hub.name === o.hub && userId !== client.user?.id) {
+      if (o.enabled && hub?.type === ChannelType.GuildVoice && hub.name === o.hub && userId !== client.user?.id) {
         const member = await guild.members.resolve(userId).catch(() => null);
         const name = fill(o.name, { user: member?.user?.globalName || member?.user?.username || 'Someone' });
         let room = null;
@@ -135,13 +158,12 @@ export function setupVoice(ctx, { now: clock = () => Date.now(), graceMs = EMPTY
     description: 'create the "➕ Create a room" voice channel for temporary rooms',
     run: async ({ message, guild, args }) => {
       const o = tv();
-      const existing = guild.channels.find((c) => c.name === o.hub);
+      const existing = findHub(guild, o.hub);
       if (existing) return message.reply(`<#${existing.id}> already exists. Joining it makes a temporary room.`);
       if ((args[0] ?? '').toLowerCase() !== 'setup') return message.reply(`\`${config.prefix}tempvoice setup\` creates **${o.hub}**. Joining it gives you your own voice room, deleted when empty. The bot needs **Manage Channels** and **Move Members**.`);
-      const voiceCat = guild.channels.find((c) => c.type === ChannelType.GuildCategory && /voice/i.test(c.name ?? ''));
       try {
-        const hub = await guild.createChannel({ name: o.hub, type: ChannelType.GuildVoice, parentId: voiceCat?.id });
-        await message.reply(`✅ Created <#${hub.id}>${voiceCat ? ` in **${voiceCat.name}**` : ''}. Join it to get your own room.`);
+        const { channel, created } = await ctx.ensureVoiceHub(guild);
+        await message.reply(created ? `✅ Created <#${channel.id}>. Join it to get your own room.` : `<#${channel.id}> already exists. Joining it makes a temporary room.`);
       } catch (err) {
         await message.reply(`I couldn't create it: ${err.message}. The Bot role needs **Manage Channels**.`);
       }

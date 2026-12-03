@@ -16,8 +16,20 @@ export function md(text, names = {}) {
 
 export const when = (t) => (t ? new Date(t).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'America/New_York' }) : '—');
 
+export function moduleTabs(path, active) {
+  const sections = [['settings', 'Settings'], ['activity', 'Activity'], ['commands', 'Commands']];
+  return html`<nav class="module-tabs" aria-label="Module sections">${sections.map(([key, title]) =>
+    html`<a href="${path}?section=${key}" aria-current="${active === key ? 'page' : 'false'}">${title}</a>`
+  )}</nav>`;
+}
+
 export function layout({ title, session, body, guild = null, tab = null, flash = null, version = '' }) {
-  const tabs = [['', '◈ Overview'], ['settings', '⚙ Settings'], ['freegames', '🎮 Free games'], ['rss', '📰 RSS feeds'], ['status', '📡 Server status'], ['ai', '🤖 AI chat'], ['digest', '🗞 Digest'], ['cases', '⚖ Cases'], ['logs', '📜 Logs'], ['audit', '🛡 Settings audit']];
+  const groups = [
+    ['Server', [['', '◈', 'Overview'], ['welcome', '↔', 'Welcome & goodbye'], ['reactionroles', '⊕', 'Reaction roles'], ['settings', '⚙', 'Settings']]],
+    ['Moderation', [['moderation', '◇', 'Moderation & security'], ['verification', '✓', 'Verification'], ['cases', '⚖', 'Cases'], ['tickets', '▱', 'Tickets'], ['logs', '▤', 'Logs'], ['audit', '↺', 'Settings audit']]],
+    ['Community', [['events', '▦', 'Polls & giveaways'], ['voice', '◉', 'Temporary voice'], ['levels', '◆', 'Levels']]],
+    ['Automation', [['freegames', '🎮', 'Free games'], ['rss', '▧', 'RSS feeds'], ['status', '📡', 'Server status'], ['ai', '✦', 'AI chat'], ['digest', '▣', 'Digest']]],
+  ];
   return html`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${title} · Outpost Head Bot</title><link rel="stylesheet" href="/static/app.css"><link rel="icon" href="/static/favicon.svg"></head>
 <body><div class="wrap">
@@ -26,12 +38,103 @@ ${session ? html`<span class="who"><span class="avatar">${initials(session.user.
 <form method="post" action="/logout" class="inline"><input type="hidden" name="csrf" value="${session.csrf}"><button class="btn small mag">Sign out</button></form>` : ''}
 </header>
 ${flash ? html`<div class="flash ${flash.err ? 'err' : ''}">${flash.err ? '✖ ' : '✔ '}${flash.text}</div>` : ''}
-${guild ? html`<div class="layout"><nav class="side"><div class="gname">${guild.name}</div>${tabs.map(([k, label]) => html`<a class="${tab === k ? 'on' : ''}" href="/g/${guild.id}/${k}">${label}</a>`)}<a href="/">← All servers</a></nav><main>${body}</main></div>` : body}
+${guild ? html`<div class="layout"><nav class="side" aria-label="Dashboard"><div class="gname">${guild.name}</div>${groups.map(([title, tabs]) => html`<div class="nav-group"><div class="nav-label">${title}</div>${tabs.map(([key, icon, label]) => html`<a aria-current="${tab === key ? 'page' : 'false'}" href="/g/${guild.id}/${key}"><span class="nav-icon" aria-hidden="true">${icon}</span><span>${label}</span></a>`)}</div>`)}<a href="/"><span class="nav-icon" aria-hidden="true">←</span><span>All servers</span></a></nav><main>${body}</main></div>` : body}
 <div class="footer">Outpost Head Bot ${version} · signed in with Outpost OAuth2 · changes apply instantly</div>
-</div></body></html>`;
+</div>${guild ? html`<script src="/static/entity-picker.js" defer></script>` : ''}</body></html>`;
 }
 
-export function settingRow({ key, def, value, custom, csrf, action, options = {} }) {
+const SETTING_LABELS = {
+  aichannels: 'AI reply channels',
+  aichat: 'AI chat',
+  aicooldown: 'Reply cooldown',
+  aidaily: 'Daily reply limit',
+  aimentions: 'Reply to mentions',
+  altdetection: 'Alt account detection',
+  antieveryone: 'Block mass mentions',
+  antinuke: 'Anti-nuke',
+  appealreminder: 'Appeal reminders',
+  appeals: 'Appeals',
+  autodelete: 'Auto-delete bot replies',
+  autodeletecommand: 'Auto-delete commands',
+  automod: 'Automod',
+  automodlog: 'Automod log channel',
+  autorole: 'Automatic member role',
+  birthdaychannel: 'Birthday channel',
+  birthdayrole: 'Birthday role',
+  birthdays: 'Birthdays',
+  counting: 'Counting',
+  countingchannel: 'Counting channel',
+  dehoist: 'Dehoist nicknames',
+  digest: 'Weekly digest',
+  digestchannel: 'Digest channel',
+  exemptroles: 'Exempt roles',
+  freegames: 'Alert channel',
+  freegameson: 'Free game alerts',
+  freegamesping: 'Alert ping role',
+  freegamesupcoming: 'Upcoming Epic games',
+  goodbye: 'Goodbye channel',
+  goodbyemessage: 'Goodbye message',
+  goodbyeon: 'Goodbye messages',
+  helptimeout: 'Help menu timeout',
+  honeypot: 'Honeypot',
+  honeypotaction: 'Honeypot action',
+  honeypotchannel: 'Honeypot channel',
+  invites: 'Block external invites',
+  leveling: 'Leveling',
+  levelannounce: 'Level-up announcement channel',
+  levelignore: 'Channels excluded from XP',
+  lfg: 'Looking for group',
+  lfgchannel: 'Looking-for-group channel',
+  linkscan: 'Link scanning',
+  logapps: 'Bot activity log',
+  logbot: 'Bot status log',
+  logchannels: 'Channel changes log',
+  logemojis: 'Emoji and sticker log',
+  loginvites: 'Invite activity log',
+  logignore: 'Channels excluded from logs',
+  logmembers: 'Member activity log',
+  logmessages: 'Message activity log',
+  logmoderation: 'Moderation actions log',
+  logroles: 'Role changes log',
+  logserver: 'Server changes log',
+  logthreads: 'Thread activity log',
+  logvoice: 'Voice activity log',
+  logwebhooks: 'Webhook activity log',
+  maxlines: 'Maximum message lines',
+  maxmentions: 'Maximum mentions',
+  memberrole: 'Member role',
+  messagelog: 'Message log channel',
+  modlog: 'Moderation log channel',
+  modmail: 'Modmail channel',
+  modmailon: 'Modmail',
+  modrole: 'Moderator role',
+  mutedrole: 'Muted role',
+  newaccountdays: 'New account age threshold',
+  polls: 'Polls channel',
+  prefix: 'Prefix',
+  raid: 'Raid protection',
+  raidchannels: 'Raid lockdown channels',
+  rules: 'Rules channel',
+  slashcommands: 'Slash commands',
+  staffreport: 'Staff reports',
+  staffreportchannel: 'Staff report channel',
+  staffroles: 'Staff roles',
+  starboard: 'Starboard channel',
+  starboardon: 'Starboard',
+  statuschannel: 'Server status channel',
+  suggestions: 'Suggestions',
+  suggestionschannel: 'Suggestions channel',
+  tempvoice: 'Temporary voice channels',
+  tickets: 'Tickets',
+  verification: 'Verification',
+  verifychannel: 'Verification channel',
+  warnexpiry: 'Warning expiry',
+  welcome: 'Welcome channel',
+  welcomemessage: 'Welcome message',
+  welcomeon: 'Welcome messages',
+};
+
+export function settingRow({ key, def, value, custom, csrf, action, options = {}, channelSetup = null, revision = null, label = SETTING_LABELS[key] ?? key, multiline = false }) {
   const isChan = (c, v) => c.id === String(v) || c.name.toLowerCase() === String(v).toLowerCase(); // a stored channel is an ID (older ones a name)
   const missing = value && ((def.type === 'channel' && !(options.channels ?? []).some((c) => isChan(c, value))) || (def.type === 'role' && !(options.roles ?? []).some((r) => r.name.toLowerCase() === String(value).toLowerCase())));
   const control = (() => {
@@ -43,12 +146,14 @@ export function settingRow({ key, def, value, custom, csrf, action, options = {}
       case 'roles': return html`<select name="value" multiple>${(options.roles ?? []).map((r) => html`<option value="${r.id}" ${(value ?? []).some((v) => String(v).toLowerCase() === r.name.toLowerCase()) ? 'selected' : ''}>@${r.name}</option>`)}</select>`;
       case 'choice': return html`<select name="value">${def.choices.map((c) => html`<option ${c === value ? 'selected' : ''}>${c}</option>`)}</select>`;
       case 'number': return html`<input type="number" name="value" min="0" step="any" value="${value ?? ''}">`;
-      default: return html`<input type="text" name="value" maxlength="1000" value="${value ?? ''}">`;
+      default: return multiline ? html`<textarea name="value" aria-label="${label}" maxlength="1000" rows="4">${value ?? ''}</textarea>`
+        : html`<input type="text" name="value" maxlength="1000" value="${value ?? ''}">`;
     }
   })();
-  return html`<form method="post" action="${action}" class="row"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="key" value="${key}">
-<div class="k">${key} ${custom ? html`<span class="tag mag">custom</span>` : ''}${missing ? html` <span class="tag warn" title="no channel or role with that name in this server">missing</span>` : ''}<small>${def.about}</small></div><div>${control}</div>
-<div class="actions"><button class="btn small" name="op" value="save">Save</button>${custom ? html`<button class="btn small danger" name="op" value="reset" title="back to the default">Reset</button>` : ''}</div></form>`;
+  return html`<form method="post" action="${action}" class="row" id="setting-${key}"><input type="hidden" name="csrf" value="${csrf}"><input type="hidden" name="key" value="${key}">${revision ? html`<input type="hidden" name="revision" value="${revision}">` : ''}
+<div class="k">${label} ${custom ? html`<span class="tag mag">custom</span>` : ''}${missing ? html` <span class="tag warn" title="no channel or role with that name in this server">missing</span>` : ''}<small>${def.about}</small></div><div>${control}</div>
+<div class="actions"><button class="btn small" name="op" value="save">Save</button>${custom ? html`<button class="btn small danger" name="op" value="reset" title="back to the default">Reset</button>` : ''}</div>
+${channelSetup ? html`<details class="channel-setup"><summary>${channelSetup.existing ? 'Link' : 'Create'} #${channelSetup.name}</summary><p>${channelSetup.access}</p><button class="btn small" name="op" value="${channelSetup.existing ? 'link-channel' : 'create-channel'}">${channelSetup.existing ? 'Confirm link' : 'Confirm creation'}</button></details>` : ''}</form>`;
 }
 
 export function landing({ configured, error }) {

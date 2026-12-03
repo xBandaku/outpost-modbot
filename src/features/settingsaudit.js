@@ -20,6 +20,7 @@ export function setupSettingsAudit(ctx) {
   function record(change) {
     const entry = {
       at: new Date().toISOString(), guildId: change.guildId, by: change.by ?? null, source: change.source ?? 'unknown',
+      ...(change.batchId ? { batchId: change.batchId } : {}),
       setting: nameOf(change.path), path: change.path, old: change.old ?? null, value: change.value ?? null, reset: !!change.reset,
       channelId: change.channelId ?? null, // where the command was typed (not set for the dashboard)
     };

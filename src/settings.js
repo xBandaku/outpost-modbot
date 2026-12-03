@@ -48,6 +48,29 @@ export class Settings {
 
   overrides(guildId) { return { ...(this.file.data[guildId] ?? {}) }; }
 
+  applyBatch(guildId, edits, meta) {
+    const previous = this.file.data[guildId];
+    const next = { ...previous };
+    const before = this.for(guildId);
+    for (const { path, value, reset } of edits) {
+      if (reset) delete next[path];
+      else next[path] = value;
+    }
+    this.file.data[guildId] = next;
+    try {
+      this.file.save();
+    } catch (error) {
+      if (previous === undefined) delete this.file.data[guildId];
+      else this.file.data[guildId] = previous;
+      throw error;
+    }
+    this.cache.delete(guildId);
+    const after = this.for(guildId);
+    for (const { path, reset } of edits) {
+      this.#changed({ guildId, path, old: getPath(before, path), value: getPath(after, path), reset, ...meta });
+    }
+  }
+
   /** meta: { by: userId, source: '!set' | '!autosetup' | 'dashboard' | ... } for the audit log. */
   set(guildId, path, value, meta = {}) {
     const old = getPath(this.for(guildId), path);
@@ -111,6 +134,7 @@ export const SETTABLE = {
   welcome: { path: 'welcome.channel', type: 'channel', about: 'welcome messages' },
   welcomemessage: { path: 'welcome.message', type: 'text', about: 'welcome text ({user} {server} {count} {rules})' },
   goodbye: { path: 'goodbye.channel', type: 'channel', about: 'goodbye messages' },
+  goodbyemessage: { path: 'goodbye.message', type: 'text', about: 'goodbye text ({username} {server} {count})' },
   rules: { path: 'welcome.rulesChannel', type: 'channel', about: 'channel {rules} links to' },
   starboard: { path: 'starboard.channel', type: 'channel', about: 'starboard' },
   polls: { path: 'polls.channel', type: 'channel', about: 'where !poll posts' },
@@ -130,6 +154,8 @@ export const SETTABLE = {
   tickets: { path: 'tickets.enabled', type: 'bool', about: 'ticket panel' },
   modmailon: { path: 'modmail.enabled', type: 'bool', about: 'modmail by DM' },
   leveling: { path: 'leveling.enabled', type: 'bool', about: 'XP and levels' },
+  levelannounce: { path: 'leveling.announceChannel', type: 'channel', about: 'level-up announcements (defaults to the message channel)' },
+  levelignore: { path: 'leveling.ignoreChannels', type: 'channels', about: 'channels where messages do not earn XP' },
   starboardon: { path: 'starboard.enabled', type: 'bool', about: 'starboard' },
   linkscan: { path: 'automod.linkScan.enabled', type: 'bool', about: 'scam link scanning' },
   raid: { path: 'raid.enabled', type: 'bool', about: 'raid alerts and raid mode' },
@@ -166,6 +192,7 @@ export const SETTABLE = {
   logmoderation: { path: 'logging.routes.moderation', type: 'channel', about: 'log: kicks, bans and unbans done outside the bot' },
   logbot: { path: 'logging.routes.bot', type: 'channel', about: 'log: bot updates, GitHub status, crashes and setup notices' },
   logvoice: { path: 'logging.routes.voice', type: 'channel', about: 'log: voice joins, leaves, moves and disconnects' },
+  logignore: { path: 'logging.ignoreChannels', type: 'channels', about: 'exclude these channels from event logging' },
   suggestions: { path: 'suggestions.enabled', type: 'bool', about: '!suggest suggestions with voting' },
   suggestionschannel: { path: 'suggestions.channel', type: 'channel', about: 'where !suggest posts' },
   birthdays: { path: 'birthdays.enabled', type: 'bool', about: 'birthday shout-outs (!birthday)' },

@@ -323,9 +323,9 @@ These override `config.json` on one machine, so a PC and the VPS can share one c
 
 ## 🖥️ Web dashboard
 
-Sign in with Outpost at **https://headbot.unknowngamer.dev** to manage every server where you have **Manage Server**:
-settings, free games, RSS feeds, game server status, AI chat, digest, cases, logs and the settings audit.
-Every change is logged as "via dashboard".
+Sign in with Outpost at **https://headbot.unknowngamer.dev** to manage servers where you have **Manage Server**. Use Settings to search, review, and save changes together. The settings audit records who made each change and groups changes from the same batch.
+
+Use the module pages to manage welcome messages, verification, reaction roles, tickets, polls, voice hubs, levels, feeds, and other bot features. Publishing panels, posting tests, and creating channels also check the permissions needed for each action.
 
 <details>
 <summary><b>Setup and security</b></summary>

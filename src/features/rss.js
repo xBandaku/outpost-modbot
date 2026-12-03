@@ -79,6 +79,10 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
   });
   const get = (url, feed = {}) => fetchFeed(url, { etag: feed.etag, lastModified: feed.lastModified, fetchFn: fetchFn ?? ctx.fetch ?? fetch, check: urlCheck });
   const feedsOf = (guildId) => Object.values(store.data.feeds).filter((f) => f.guildId === guildId);
+  async function inspectFeed(url) {
+    const result = await get(url);
+    return { result, parsed: parseFeed(result.body) };
+  }
 
   async function post(feed, items) {
     for (const item of items) {
@@ -96,8 +100,7 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
     const mine = feedsOf(guild.id);
     if (mine.length >= opts.maxFeeds) throw new Error(`this server already has ${mine.length} feeds (the limit is ${opts.maxFeeds})`);
     if (mine.some((f) => f.url === url && f.channelId === channelId)) throw new Error('that feed already posts in that channel');
-    const res = await get(url);
-    const parsed = parseFeed(res.body);
+    const { result: res, parsed } = await inspectFeed(url);
     const id = store.data.next++;
     const feed = {
       id, guildId: guild.id, channelId, url: res.url ?? url, title: parsed.title, link: parsed.link, etag: res.etag ?? null,
@@ -181,7 +184,7 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
   }
 
   const historySince = (guildId, since) => store.data.history.filter((h) => h.guildId === guildId && h.at >= since);
-  ctx.rss = { store, poll, pollAll, addFeed, removeFeed, feedsOf, historySince };
+  ctx.rss = { store, poll, pollAll, addFeed, removeFeed, feedsOf, historySince, inspectFeed };
 
   client.on('ready', () => {
     const minutes = Math.max(5, Number(config.rss?.pollMinutes ?? RSS_DEFAULTS.pollMinutes));

@@ -47,7 +47,7 @@ export function setupReactionRoles(ctx) {
 
   async function refresh(m, guild) {
     const msg = await client.channels.fetchMessage(m.channelId, m.messageId).catch(() => null);
-    if (msg) await msg.edit({ embeds: [menuEmbed(m, guild)] }).catch(() => {});
+    if (msg && !m.linked) await msg.edit({ embeds: [menuEmbed(m, guild)] }).catch(() => {});
     return msg;
   }
 
@@ -66,6 +66,51 @@ export function setupReactionRoles(ctx) {
     const t = String(text ?? '').trim();
     const id = /^<@&(\d+)>$/.exec(t)?.[1] ?? (/^\d{15,}$/.test(t) ? t : null);
     return id ? guild.roles.get(id) : ctx.findRole(guild, t.replace(/^@/, ''));
+  };
+
+  const attaching = new Set();
+  ctx.publishRoleMenu = async ({ guild, moderator, channelId, messageId, title, unique, pairs }) => {
+    if (!pairs.length || pairs.length > 20) throw new Error('Choose between 1 and 20 emoji and role pairs.');
+    const bot = guild.members.me ?? await guild.members.fetchMe();
+    if (!bot?.permissions?.has?.(P.ManageRoles)) throw new Error('The bot needs Manage Roles to publish a role menu.');
+    const roles = [];
+    for (const pair of pairs) {
+      const emoji = parseEmoji(pair.emoji);
+      if (!emoji || roles.some((entry) => sameEmoji(entry, emoji))) throw new Error('Each role needs a different valid emoji.');
+      const role = guild.roles.get(pair.roleId);
+      const problem = await roleProblem(guild, role, moderator);
+      if (problem) throw new Error(problem);
+      if (roles.some((entry) => entry.roleId === role.id)) throw new Error('Each role can appear only once in a menu.');
+      roles.push({ emoji: emoji.name, id: emoji.id ?? null, display: emoji.display, roleId: role.id });
+    }
+    if (messageId && (byMessage(messageId) || legacy.data.messageIds.includes(messageId) || attaching.has(messageId))) {
+      throw new Error('That message already has a role menu or is being configured.');
+    }
+    if (messageId) attaching.add(messageId);
+    let posted;
+    try {
+      const menu = { guildId: guild.id, channelId, title, roles, unique, linked: Boolean(messageId) };
+      posted = messageId ? await client.channels.fetchMessage(channelId, messageId)
+        : await client.channels.send(channelId, { embeds: [menuEmbed({ ...menu, number: 'new' }, guild)], allowedMentions: { parse: [] } });
+      if (!posted) throw new Error('Could not find or post the role menu message.');
+      if (messageId && ![moderator.id, client.user?.id].includes(posted.author?.id)) {
+        throw new Error('Choose a message posted by you or Outpost Head Bot.');
+      }
+      for (const role of roles) await posted.react(role.id ? `${role.emoji}:${role.id}` : role.emoji);
+      const number = (store.data.next[guild.id] ?? 0) + 1;
+      Object.assign(menu, { number, messageId: posted.id });
+      store.data.next[guild.id] = number;
+      store.data.menus[menuKey(guild.id, number)] = menu;
+      try { store.save(); }
+      catch (error) { delete store.data.menus[menuKey(guild.id, number)]; throw error; }
+      if (!messageId) await posted.edit({ embeds: [menuEmbed(menu, guild)], allowedMentions: { parse: [] } }).catch(() => {});
+      return menu;
+    } catch (error) {
+      if (!messageId) await posted?.delete?.().catch(() => {});
+      throw error;
+    } finally {
+      if (messageId) attaching.delete(messageId);
+    }
   };
 
   async function postLegacy(message, guild) {
@@ -153,7 +198,7 @@ export function setupReactionRoles(ctx) {
         return message.reply(m.unique ? `🎯 Menu #${m.number} is now **pick one**: choosing a role drops the others from this menu.` : `Menu #${m.number} lets people pick any number of roles again.`);
       }
       if (sub === 'delete') {
-        const msg = await client.channels.fetchMessage(m.channelId, m.messageId).catch(() => null);
+        const msg = m.linked ? null : await client.channels.fetchMessage(m.channelId, m.messageId).catch(() => null);
         await msg?.delete?.().catch(() => {});
         delete store.data.menus[menuKey(guild.id, m.number)];
         store.save();
@@ -172,7 +217,7 @@ export function setupReactionRoles(ctx) {
     const isLegacy = !custom && legacy.data.messageIds.includes(payload.messageId);
     if (!custom && !isLegacy) return;
     const guild = payload.reaction?.guild ?? client.guilds.get(payload.reaction?.guildId ?? payload.guildId);
-    if (!guild) return;
+    if (!guild || (custom && custom.guildId !== guild.id)) return;
     const member = payload.member ?? (await guild.members.resolve(payload.userId).catch(() => null));
     if (!member || member.user?.bot) return;
 
@@ -186,6 +231,7 @@ export function setupReactionRoles(ctx) {
       role = l && ctx.findRole(guild, l.role);
     }
     if (!role) return;
+    if (add && custom && ((BigInt(role.permissions?.bitfield ?? role.permissions ?? 0) & DANGEROUS) !== 0n || role.managed)) return;
     try {
       if (add && !member.roles.has(role.id)) await member.roles.add(role.id);
       if (!add && member.roles.has(role.id)) await member.roles.remove(role.id);

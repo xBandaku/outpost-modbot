@@ -7,6 +7,7 @@ export function setupLevels(ctx) {
   const { client, config } = ctx;
   if (!config.leveling?.enabled) return;
   const store = new LevelStore(join(ctx.dataDir, 'levels.json'), config.leveling);
+  ctx.levelLeaderboard = (guildId) => store.ranking(guildId).slice(0, 10).map((row) => ({ ...row, level: levelFromXp(row.xp).level }));
   setInterval(() => store.flush(), 30e3).unref();
   /** For !whois: { level, xp, rank } or null. */
   ctx.levelOf = (guildId, userId) => {

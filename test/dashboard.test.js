@@ -4,9 +4,14 @@ import { createServer } from 'node:http';
 import { mkdtempSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { Script } from 'node:vm';
 import { createContext } from '../src/context.js';
 import { Settings } from '../src/settings.js';
 import { setupSettingsAudit } from '../src/features/settingsaudit.js';
+import { setupRss } from '../src/features/rss.js';
+import { setupVoice } from '../src/features/voice.js';
+import { setupPolls } from '../src/features/poll.js';
+import { ChannelType } from '@fluxerjs/core';
 import { createDashboard } from '../src/dashboard/server.js';
 import { createOAuth } from '../src/dashboard/oauth.js';
 import { sessionSecret, setupDashboard } from '../src/features/dashboard.js';
@@ -70,6 +75,365 @@ async function world({ limits } = {}) {
   return { ctx, req, signIn, jar, tokenCalls, close, dash, guilds };
 }
 const csrfOf = (text) => /name="csrf" value="([^"]+)"/.exec(text)[1];
+
+test('verification panel requires the reviewed channel and a safe member role', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  const [guild] = w.guilds;
+  guild.ownerId = 'u1';
+  const P = w.ctx.PermissionFlags;
+  guild.roles.get('100').permissions = P.Administrator;
+  guild.members.me = { id: 'bot', permissions: { has: () => true }, roles: { cache: new Map([['bot-role', { position: 10 }]]) } };
+  w.ctx.settings.set('100', 'verification.enabled', true);
+  w.ctx.settings.set('100', 'verification.channel', '11');
+  w.ctx.settings.set('100', 'roles.member', 'Member');
+  w.ctx.verificationPanelPreview = () => ({ message: 'React to verify', emoji: '✅' });
+  const posts = [];
+  w.ctx.postVerificationPanel = async (_guild, channel, role) => posts.push([channel, role]);
+  const page = await w.req('/g/100/verification');
+  assert.match(page.text, /Post panel in #logs/);
+  const post = (channel) => w.req('/g/100/verification/panel', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: { csrf: csrfOf(page.text), channel, role: '22' },
+  });
+  assert.match(decodeURIComponent((await post('12')).location), /setup changed/);
+  guild.roles.get('22').permissions = P.ManageRoles;
+  assert.match(decodeURIComponent((await post('11')).location), /ordinary member role/);
+  guild.roles.get('22').permissions = 0n;
+  assert.match(decodeURIComponent((await post('11')).location), /panel posted in #logs/);
+  assert.deepEqual(posts, [['11', '22']]);
+});
+
+test('dashboard poll validates options and publishes through the bot poll store', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  setupPolls(w.ctx);
+  const [guild] = w.guilds;
+  guild.ownerId = 'u1';
+  const calls = [];
+  const reactions = [];
+  w.ctx.client.channels = { send: async (...args) => {
+    calls.push(args);
+    return { id: 'poll1', react: async (emoji) => reactions.push(emoji) };
+  } };
+  const page = await w.req('/g/100/events');
+  assert.match(page.text, /Publish poll/);
+  const post = (options) => w.req('/g/100/events/poll', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: [['csrf', csrfOf(page.text)], ['channel', '11'], ['question', 'A | B?'], ...options.map((value) => ['option', value])],
+  });
+  assert.match(decodeURIComponent((await post(['A'])).location), /at least two options/);
+  assert.equal(calls.length, 0);
+  assert.match(decodeURIComponent((await post(['A', 'B'])).location), /Poll published/);
+  assert.equal(calls[0][0], '11');
+  assert.deepEqual(calls[0][1].allowedMentions.parse, []);
+  assert.equal(w.ctx.listPolls('100')[0].question, 'A | B?');
+  assert.equal(reactions.length, 2);
+});
+
+test('temporary voice page creates a voice hub once after checking permissions', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  setupVoice(w.ctx);
+  const [guild] = w.guilds;
+  const P = w.ctx.PermissionFlags;
+  guild.ownerId = 'u1';
+  let allowed = false;
+  guild.members.me = { permissions: { has: (flag) => flag === P.ManageChannels || allowed } };
+  const created = [];
+  guild.createChannel = async (options) => {
+    created.push(options);
+    const channel = { id: '18', ...options };
+    guild.channels.set(channel.id, channel);
+    return channel;
+  };
+  const page = await w.req('/g/100/voice');
+  assert.match(page.text, /Create voice hub/);
+  const post = () => w.req('/g/100/voice/hub', {
+    method: 'POST', headers: { origin: 'https://headbot.example' }, form: { csrf: csrfOf(page.text) },
+  });
+  assert.match(decodeURIComponent((await post()).location), /Manage Channels and Move Members/);
+  assert.equal(created.length, 0);
+  allowed = true;
+  assert.match(decodeURIComponent((await post()).location), /Created the voice hub/);
+  assert.match(decodeURIComponent((await post()).location), /Voice hub already exists/);
+  assert.equal(created.length, 1);
+  assert.equal(created[0].type, ChannelType.GuildVoice);
+  assert.doesNotMatch((await w.req('/g/100/voice')).text, /Create voice hub/);
+});
+
+test('RSS check uses feed URL validation and previews an entry without subscribing or posting', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  const page = await w.req('/g/100/rss');
+  assert.match(page.text, /Check feed/);
+  const requests = [];
+  setupRss(w.ctx, {
+    check: async (url) => url === 'https://example.com/news.xml' ? null : 'Feed address blocked',
+    fetchFn: async (url) => {
+      requests.push(url);
+      return new Response('<rss><channel><title>Outpost news</title><item><title>Server update</title><guid>1</guid></item></channel></rss>');
+    },
+  });
+  const check = (url) => w.req('/g/100/rss/inspect', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: { csrf: csrfOf(page.text), url },
+  });
+  const denied = await check('https://example.com/blocked');
+  assert.equal(denied.status, 400);
+  assert.deepEqual(JSON.parse(denied.text), { error: 'Feed address blocked' });
+  const result = await check('https://example.com/news.xml');
+  assert.equal(result.status, 200);
+  assert.match(result.headers.get('content-type'), /^application\/json/);
+  assert.deepEqual(JSON.parse(result.text), { title: 'Outpost news', latest: 'Server update' });
+  assert.deepEqual(requests, ['https://example.com/news.xml']);
+  assert.deepEqual(w.ctx.rss.feedsOf('100'), []);
+  assert.deepEqual(w.ctx.rss.store.data.history, []);
+});
+
+test('dashboard setting rows display readable labels and retain their submitted keys', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  const page = await w.req('/g/100/freegames');
+  assert.match(page.text, /name="key" value="freegameson"/);
+  assert.match(page.text, /class="k">Free game alerts /);
+  assert.match(page.text, /class="k">Alert ping role /);
+  assert.match(page.text, /class="k">Stores to follow</);
+  assert.doesNotMatch(page.text, /class="k">freegames/);
+});
+
+test('moderation sections render settings, same-server activity, and commands', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  w.ctx.cases.file.data.cases.push({ id: 2, guildId: '200', type: 'warn', reason: 'Other server' });
+  w.ctx.commands.set('warn', { name: 'warn', usage: 'warn @user reason', description: 'Warn a member' });
+  w.ctx.settings.set('100', 'prefix', '?');
+  const settings = await w.req('/g/100/moderation');
+  assert.match(settings.text, /section=settings" aria-current="page"/);
+  assert.match(settings.text, /Raid and account protection/);
+  const activity = await w.req('/g/100/moderation?section=activity');
+  assert.match(activity.text, /section=activity" aria-current="page"/);
+  assert.match(activity.text, /spam &lt;b&gt;x&lt;\/b&gt;/);
+  assert.doesNotMatch(activity.text, /Other server/);
+  const commands = await w.req('/g/100/moderation?section=commands');
+  assert.match(commands.text, /\?warn @user reason/);
+  assert.match(commands.text, /data-copy-command/);
+});
+
+test('ticket wizard checks channel permissions and sends selected roles and categories', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  const [guild] = w.guilds;
+  const P = w.ctx.PermissionFlags;
+  guild.ownerId = 'u1';
+  guild.members.fetch = async () => ({ id: 'u1' });
+  guild.members.me = { id: 'bot', roles: { cache: new Map() } };
+  guild.roles.get(guild.id).permissions = P.ViewChannel;
+  w.ctx.settings.set('100', 'tickets.enabled', true);
+  w.ctx.ticketPanelCategories = () => [{ emoji: '📩', name: 'General' }];
+  const sent = [];
+  w.ctx.postTicketPanel = async (panel) => sent.push(panel);
+  const page = await w.req('/g/100/tickets');
+  assert.match(page.text, /Review panel/);
+  const post = (role) => w.req('/g/100/tickets/panel', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: { csrf: csrfOf(page.text), channel: '11', staffRole: role, category: '📩' },
+  });
+  assert.match(decodeURIComponent((await post('21')).location), /bot needs permission/);
+  guild.roles.get(guild.id).permissions |= P.SendMessages | P.EmbedLinks | P.AddReactions | P.ReadMessageHistory;
+  assert.match(decodeURIComponent((await post('100')).location), /Choose staff roles/);
+  assert.match(decodeURIComponent((await post('21')).location), /Ticket panel posted to|Ticket panel posted in/);
+  assert.equal(sent.length, 1);
+  assert.deepEqual(sent[0].roleIds, ['21']);
+  assert.deepEqual(sent[0].categoryEmojis, ['📩']);
+});
+
+test('welcome dashboard saves goodbye text and posts a sample without mentions', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  const [guild] = w.guilds;
+  guild.ownerId = 'u1';
+  const page = await w.req('/g/100/welcome');
+  assert.equal(page.status, 200);
+  assert.match(page.text, /Goodbye message/);
+  const headers = { origin: 'https://headbot.example' };
+  const csrf = csrfOf(page.text);
+  const save = await w.req('/g/100/settings?back=welcome', {
+    method: 'POST', headers, form: { csrf, key: 'goodbyemessage', value: 'Bye {username}' },
+  });
+  assert.match(save.location, /^\/g\/100\/welcome\?ok=/);
+  assert.equal(w.ctx.settings.for('100').goodbye.message, 'Bye {username}');
+  const sent = [];
+  w.ctx.client.channels = { send: async (...args) => sent.push(args) };
+  const testPost = await w.req('/g/100/settings/test-channel?back=welcome', {
+    method: 'POST', headers, form: { csrf, kind: 'goodbye', channel: '11', message: 'Bye {user}, @everyone' },
+  });
+  assert.match(testPost.location, /^\/g\/100\/welcome\?ok=/);
+  assert.equal(sent[0][0], '11');
+  assert.match(sent[0][1].content, /Bye @Sample member, @everyone/);
+  assert.deepEqual(sent[0][1].allowedMentions.parse, []);
+  assert.equal(w.ctx.settings.for('100').goodbye.message, 'Bye {username}');
+});
+
+test('channel test sends a fixed message only to an accessible text channel and leaves settings alone', async (t) => {
+  const w = await world({ limits: { heavy: 2 } });
+  t.after(w.close);
+  await w.signIn();
+  const [guild] = w.guilds;
+  const P = w.ctx.PermissionFlags;
+  const sent = [];
+  let canPost = false;
+  guild.members.fetch = async () => ({ permissions: { has: (permission) => permission === P.ManageGuild } });
+  guild.roles.get(guild.id).permissions = P.ViewChannel;
+  w.ctx.client.channels = { send: async (id, text) => {
+    if (!canPost) throw new Error('Missing permissions');
+    sent.push([id, text]);
+  } };
+  const page = await w.req('/g/100/settings');
+  assert.match(page.text, /Send test message/);
+  const send = (channel) => w.req('/g/100/settings/test-channel', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: { csrf: csrfOf(page.text), channel, content: '@everyone' },
+  });
+  const settings = structuredClone(w.ctx.settings.for(guild.id));
+  assert.match(decodeURIComponent((await send('14')).location), /Choose a text or announcement channel/);
+  assert.match(decodeURIComponent((await send('11')).location), /permission to view and post/);
+  assert.equal(sent.length, 0);
+  guild.roles.get(guild.id).permissions |= P.SendMessages;
+  assert.match(decodeURIComponent((await send('11')).location), /bot could not send/);
+  canPost = true;
+  assert.match(decodeURIComponent((await send('11')).location), /Test message sent to #logs/);
+  assert.deepEqual(sent, [['11', 'Outpost Head Bot dashboard test. The bot can post in this channel.']]);
+  assert.match(decodeURIComponent((await send('11')).location), /Too many channel tests/);
+  assert.deepEqual(w.ctx.settings.for(guild.id), settings);
+});
+
+test('batch settings validate every edit, detect stale settings, and audit the saved batch', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  const page = await w.req('/g/100/settings');
+  const edit = (key, value) => ({
+    key,
+    values: [value],
+    revision: new RegExp(`name="key" value="${key}"><input type="hidden" name="revision" value="([^"]+)"`).exec(page.text)[1],
+  });
+  const submit = (edits) => w.req('/g/100/settings/batch', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: { csrf: csrfOf(page.text), edits: JSON.stringify(edits) },
+  });
+  const prefix = edit('prefix', '?');
+  const mentions = edit('maxmentions', '8');
+  const invalid = await submit([prefix, { ...mentions, values: ['invalid'] }]);
+  assert.match(decodeURIComponent(invalid.location), /err=maxmentions/);
+  assert.equal(new URL(invalid.location, 'https://headbot.example').searchParams.get('field'), 'maxmentions');
+  assert.equal(w.ctx.settings.for('100').prefix, '!');
+  const saved = await submit([prefix, mentions]);
+  assert.match(decodeURIComponent(saved.location), /ok=Saved 2 settings/);
+  assert.equal(w.ctx.settings.for('100').prefix, '?');
+  assert.equal(w.ctx.settings.for('100').automod.maxMentions, 8);
+  const audit = w.ctx.settingsAudit.list('100', 2);
+  assert.equal(audit.length, 2);
+  assert.ok(audit[0].batchId);
+  assert.equal(audit[0].batchId, audit[1].batchId);
+  assert.ok(audit.every((entry) => entry.by === 'u1' && entry.source === 'dashboard'));
+  const stale = await submit([{ ...prefix, values: ['#'] }]);
+  assert.match(decodeURIComponent(stale.location), /Conflict: prefix/);
+  assert.equal(new URL(stale.location, 'https://headbot.example').searchParams.get('field'), 'prefix');
+  assert.equal(w.ctx.settings.for('100').prefix, '?');
+  w.guilds[0].members.fetch = async () => ({ permissions: { has: () => false } });
+  const denied = await submit([prefix]);
+  assert.equal(denied.status, 403);
+});
+
+test('missing channel creation requires Manage Channels and saves a staff-only channel by ID', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  const [guild] = w.guilds;
+  const P = w.ctx.PermissionFlags;
+  guild.members.me = { id: 'bot', permissions: { has: () => true } };
+  w.ctx.settings.set(guild.id, 'roles.staff', ['Admin']);
+  let manageChannels = false;
+  guild.members.fetch = async () => ({ permissions: { has: (permission) => permission === P.ManageGuild || manageChannels } });
+  const created = [];
+  guild.createChannel = async (options) => {
+    created.push(options);
+    const channel = { id: '17', name: options.name, type: options.type };
+    guild.channels.set(channel.id, channel);
+    return channel;
+  };
+  const page = await w.req('/g/100/settings');
+  assert.match(page.text, /Create #automod-log/);
+  const create = () => w.req('/g/100/settings', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: { csrf: csrfOf(page.text), key: 'automodlog', op: 'create-channel' },
+  });
+  assert.match(decodeURIComponent((await create()).location), /Manage.Channels/);
+  assert.equal(created.length, 0);
+  manageChannels = true;
+  assert.match(decodeURIComponent((await create()).location), /staff-only/);
+  assert.equal(w.ctx.settings.for(guild.id).channels.automodLog, '17');
+  assert.deepEqual(created[0].permissionOverwrites.map(({ id, allow, deny }) => [id, !!allow?.includes(P.ViewChannel), !!deny?.includes(P.ViewChannel)]),
+    [['100', false, true], ['21', true, false], ['bot', true, false]]);
+  await create();
+  assert.equal(created.length, 1);
+});
+
+test('an existing template channel can be reviewed and linked without creating a channel', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  const [guild] = w.guilds;
+  guild.channels.set('17', { id: '17', name: 'automod-log', type: 0 });
+  const page = await w.req('/g/100/settings');
+  assert.match(page.text, /Link #automod-log/);
+  assert.match(page.text, /Could not verify @everyone access/);
+  const result = await w.req('/g/100/settings', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: { csrf: csrfOf(page.text), key: 'automodlog', op: 'link-channel' },
+  });
+  assert.match(decodeURIComponent(result.location), /Linked/);
+  assert.equal(w.ctx.settings.for(guild.id).channels.automodLog, '17');
+});
+
+test('channel templates cover regular settings and append raid channels', async (t) => {
+  const w = await world();
+  t.after(w.close);
+  await w.signIn();
+  const [guild] = w.guilds;
+  guild.ownerId = 'u1';
+  guild.members.me = { id: 'bot', permissions: { has: () => true } };
+  const created = [];
+  guild.createChannel = async (options) => {
+    const channel = { id: String(17 + created.length), name: options.name, type: options.type };
+    created.push(options);
+    guild.channels.set(channel.id, channel);
+    return channel;
+  };
+  w.ctx.settings.set('100', 'raid.slowmodeChannels', ['11']);
+  const page = await w.req('/g/100/settings');
+  assert.match(page.text, /Create #welcome/);
+  assert.match(page.text, /Create #log-voice/);
+  assert.match(page.text, /Link #free-games/);
+  const send = (key) => w.req('/g/100/settings', {
+    method: 'POST', headers: { origin: 'https://headbot.example' },
+    form: { csrf: csrfOf(page.text), key, op: 'create-channel' },
+  });
+  assert.match(decodeURIComponent((await send('welcome')).location), /ok=Created #welcome/);
+  assert.deepEqual(created[0].permissionOverwrites[0], { id: '100', type: 0, deny: [w.ctx.PermissionFlags.SendMessages] });
+  assert.match(decodeURIComponent((await send('raidchannels')).location), /ok=Created #general-chat/);
+  assert.deepEqual(w.ctx.settings.for('100').raid.slowmodeChannels, ['11', '18']);
+  assert.deepEqual(created[1].permissionOverwrites.map(({ id }) => id), ['bot']);
+});
 
 test('sign-in: PKCE + state + client secret, then only manageable servers are listed', async (t) => {
   const w = await world(); t.after(w.close);
@@ -138,10 +502,30 @@ test('editing settings: CSRF + origin checks, values validated, audit log record
 test('every tab renders; cases are escaped; logout ends the session', async (t) => {
   const w = await world(); t.after(w.close);
   await w.signIn();
-  for (const tab of ['', 'settings', 'freegames', 'rss', 'status', 'ai', 'digest', 'cases', 'logs', 'audit']) {
+  w.ctx.settings.set('100', 'tickets.enabled', true);
+  w.ctx.postTicketPanel = async () => {};
+  w.ctx.ticketPanelCategories = () => [{ name: 'General', emoji: '📩' }];
+  w.ctx.voiceOverview = () => ({ hub: 'Create a room', name: "{user}'s room", graceMs: 5000, rooms: [] });
+  w.ctx.levelLeaderboard = () => [];
+  w.ctx.commands.set('warn', { name: 'warn', usage: 'warn @user reason' });
+  const scripts = new Map();
+  for (const tab of ['', 'settings', 'welcome', 'reactionroles', 'moderation', 'moderation?section=activity',
+    'moderation?section=commands', 'verification', 'tickets', 'events', 'voice', 'levels', 'levels?section=activity',
+    'levels?section=commands', 'freegames', 'rss', 'status', 'ai', 'digest', 'cases', 'logs', 'audit']) {
     const r = await w.req(`/g/100/${tab}`);
     assert.equal(r.status, 200, tab);
+    const bundled = [];
+    for (const [, path] of r.text.matchAll(/<script src="([^"]+)"/g)) {
+      if (!scripts.has(path)) {
+        const asset = await w.req(path);
+        assert.equal(asset.status, 200, path);
+        scripts.set(path, asset.text);
+      }
+      bundled.push(scripts.get(path));
+    }
+    assert.doesNotThrow(() => new Script(bundled.join('\n;\n')), tab || 'overview');
   }
+  assert.equal((await w.req('/g/100/constructor')).status, 404);
   const cases = await w.req('/g/100/cases');
   assert.match(cases.text, /spam &lt;b&gt;x&lt;\/b&gt;/);
   const csrf = csrfOf(cases.text);
