@@ -87,16 +87,18 @@ export function createContext({ client, config, dataDir, appUrl = 'https://outpo
       return guild.channels.find((c) => normalizeChannelName(c.name) === key && !NOT_POSTABLE.has(c.type));
     },
     /** Does a stored channel setting (an ID, or a name, including a decorated name) point at this channel? */
-    isChannelRef(channel, ref) {
+    isChannelRef(channel, ref, guild = channel?.guild) {
       if (!channel || ref === undefined || ref === null || ref === '') return false;
       const r = String(ref).trim().replace(/^<#(\d+)>$/, '$1').toLowerCase();
+      if (/^\d+$/.test(r)) return r === String(channel.id);
+      if (guild?.channels) return ctx.findChannel(guild, ref)?.id === channel.id;
       if (r === String(channel.id) || r === String(channel.name ?? '').toLowerCase()) return true;
       const key = normalizeChannelName(ref);
       return !!key && !/^\d+$/.test(key) && key === normalizeChannelName(channel.name);
     },
     /** Is this channel in a list of stored channel settings? */
-    inChannelList(channel, list) {
-      return (list ?? []).some((ref) => ctx.isChannelRef(channel, ref));
+    inChannelList(channel, list, guild) {
+      return (list ?? []).some((ref) => ctx.isChannelRef(channel, ref, guild));
     },
     /** How to show a stored channel setting (an ID or a name) in a message: a clickable mention if it resolves. */
     channelLabel(guild, ref) {

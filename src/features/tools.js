@@ -64,7 +64,7 @@ export function setupTools(ctx, { configPath }) {
     const out = [];
     for (const ch of guild.channels.values?.() ?? []) {
       if (![0, 5].includes(ch.type) || !ch.permissionOverwrites) continue; // text and announcement channels
-      if (ctx.inChannelList(ch, logRefs)) continue;
+      if (ctx.inChannelList(ch, logRefs, guild)) continue;
       const everyone = ch.permissionOverwrites.cache.get(guild.id);
       const denied = BigInt(everyone?.deny?.bitfield ?? 0n);
       if ((denied & P.ViewChannel) || (denied & P.SendMessages)) continue; // hidden or already read-only

@@ -29,26 +29,32 @@ export function setupTempRoles(ctx, { now: clock = () => Date.now() } = {}) {
   async function expire(entry) {
     timers.delete(keyOf(entry));
     const guild = client.guilds?.get?.(entry.guildId);
-    // Overdue entries fire during startup, before login has loaded the servers. Keep the entry and try again
-    // shortly, so the member doesn't keep the role forever. Once logged in, a missing server means the bot left.
-    if (!guild && !client.readyAt) {
-      const t = setTimeout(() => expire(entry).catch(() => {}), 30e3);
-      t.unref?.();
-      timers.set(keyOf(entry), t);
-      return false;
+    let member;
+    try {
+      if (!guild && !client.readyAt) throw new Error('Waiting for guilds');
+      member = guild && await guild.members.resolve(entry.userId);
+      if (!store.data.items.includes(entry)) return false;
+      if (member) await member.roles.remove(entry.roleId);
+    } catch (err) {
+      if (!ctx.isGone(err)) {
+        if (store.data.items.includes(entry)) {
+          const retry = setTimeout(() => expire(entry).catch(() => {}), 30e3);
+          retry.unref?.();
+          timers.set(keyOf(entry), retry);
+        }
+        return false;
+      }
+      member = null;
     }
-    store.data.items = store.data.items.filter((t) => keyOf(t) !== keyOf(entry));
+    store.data.items = store.data.items.filter((item) => item !== entry);
     store.save();
-    const member = guild && (await guild.members.resolve(entry.userId).catch(() => null));
-    if (!member) return false; // left the server: nothing to take back
-    const ok = await member.roles.remove(entry.roleId).then(() => true).catch(() => false);
-    if (ok && guild) {
+    if (member) {
       await ctx.withGuild(guild, () => ctx.log(guild, config.channels.modLog, ctx.card({
         kind: 'update', title: '⏱️ Temporary role ended', author: member.user,
         summary: `<@${entry.userId}> no longer has <@&${entry.roleId}> (given by <@${entry.by}> for ${formatDuration(entry.ms ?? 0)}).`,
       }))).catch(() => {});
     }
-    return ok;
+    return true;
   }
   function schedule(entry) {
     clearTimeout(timers.get(keyOf(entry)));
@@ -80,7 +86,9 @@ export function setupTempRoles(ctx, { now: clock = () => Date.now() } = {}) {
         const entry = store.data.items.find((t) => t.guildId === guild.id && t.userId === userId && t.roleId === role.id);
         if (!entry) return message.reply(`<@${userId}> has no temporary **${role.name}**.`);
         clearTimeout(timers.get(keyOf(entry)));
-        await expire(entry);
+        entry.until = Math.min(entry.until, clock());
+        store.save();
+        if (!await expire(entry)) return message.reply('Role removal is pending. I will retry.');
         return message.reply(`⏱️ Ended <@${userId}>'s temporary **${role.name}**.`);
       }
       if (ms > MAX_MS) return message.reply('That\'s too long: the most is 365d.');

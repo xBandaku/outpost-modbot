@@ -54,7 +54,14 @@ export function setupVoice(ctx, { now: clock = () => Date.now(), graceMs = EMPTY
     await new Promise((r) => setTimeout(r, graceMs));
     if (occupants(guild.id, channelId) > 0 || !roomsOf(guild.id)[channelId]) return false;
     const ch = guild.channels.get(channelId);
-    await ch?.delete?.().catch((e) => console.warn(`[tempvoice] couldn't delete a room: ${e.message}`));
+    try {
+      await ch?.delete();
+    } catch (err) {
+      if (!ctx.isGone(err)) {
+        console.warn(`[tempvoice] couldn't delete a room: ${err.message}`);
+        return false;
+      }
+    }
     delete roomsOf(guild.id)[channelId];
     store.save();
     return true;

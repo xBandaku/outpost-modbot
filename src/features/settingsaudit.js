@@ -102,7 +102,7 @@ export function setupSettingsAudit(ctx) {
   }
 
   ctx.settings?.onChange?.(record);
-  const list = (guildId, limit = 50) => store.data.entries.filter((e) => e.guildId === guildId && !e.cosmetic).slice(-limit).reverse();
+  const list = (guildId, limit = 50, matches) => store.data.entries.filter((e) => e.guildId === guildId && !e.cosmetic && (!matches || matches(e))).slice(-limit).reverse();
   ctx.settingsAudit = { store, record, list };
 
   ctx.command({

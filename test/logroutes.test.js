@@ -39,6 +39,10 @@ test('message logging skips every log channel the bot uses, whatever it is calle
   assert.equal(ctx.logIgnored(guild, '1'), true, 'mod log, matched ignoring case');
   assert.equal(ctx.logIgnored(guild, '2'), true, 'a routed log channel');
   assert.equal(ctx.logIgnored(guild, '3'), false, 'normal chat is still logged');
+  channels.set('4', { id: '4', name: '📋 Moderation Logs' });
+  assert.equal(ctx.logIgnored(guild, '4'), false);
+  channels.delete('1');
+  assert.equal(ctx.logIgnored(guild, '4'), true);
 });
 
 test('channel names never resolve to a voice channel or category with the same name', async () => {
@@ -125,6 +129,17 @@ test('activity embeds group invite, channel, user, and voice metadata', async ()
   assert.equal(posted.at(-1).title, 'User roles added');
   assert.match(posted.at(-1).description, /<@member>[\s\S]*\*\*Added:\*\* <@&role>/);
   assert.equal(posted.at(-1).thumbnail.url, 'https://example.test/member.png');
+
+  const snapshot = (oldValue, newValue) => audit({
+    actionType: 25, targetId: 'member', changes: [{ key: 'roles', oldValue, newValue }],
+  });
+  await snapshot(['10001', '10002'], ['10001', '10003']);
+  assert.equal(posted.at(-1).title, 'User roles updated');
+  assert.match(posted.at(-1).description, /\*\*Added:\*\* <@&10003>\n> \*\*Removed:\*\* <@&10002>/);
+  assert.doesNotMatch(posted.at(-1).description, /10001/);
+  const count = posted.length;
+  await snapshot(['10001', '10002'], ['10002', '10001']);
+  assert.equal(posted.length, count);
 
   handlers.get(Events.VoiceStatesSync)({ guildId: 'g', voiceStates: [{ user_id: 'already-here', channel_id: 'voice' }] });
   const voice = (channelId) => handlers.get(Events.VoiceStateUpdate)({ guild_id: 'g', user_id: 'member', channel_id: channelId });

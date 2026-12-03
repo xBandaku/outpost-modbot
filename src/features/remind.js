@@ -24,21 +24,35 @@ export function setupReminders(ctx) {
     store.save();
   };
 
+  const delivering = new Set();
   async function deliver(r) {
-    remove(r.id);
-    const ago = formatRemaining(Math.max(1000, Date.now() - r.createdAt));
-    const text = `⏰ <@${r.userId}> reminder from ${ago} ago: ${defuse(r.text)}${r.messageUrl ? `\n${r.messageUrl}` : ''}`;
-    const sent = await client.channels.send(r.channelId, text).catch(() => null);
-    if (sent) return;
-    const user = await client.users.resolve(r.userId).catch(() => null);
-    await user?.send(text).catch(() => {});
+    if (delivering.has(r.id) || !store.data.reminders.includes(r)) return;
+    delivering.add(r.id);
+    try {
+      const ago = formatRemaining(Math.max(1000, Date.now() - r.createdAt));
+      const text = `⏰ <@${r.userId}> reminder from ${ago} ago: ${defuse(r.text)}${r.messageUrl ? `\n${r.messageUrl}` : ''}`;
+      let sent = await client.channels.send(r.channelId, text).then(() => true, () => false);
+      if (!sent && store.data.reminders.includes(r)) {
+        const user = await client.users.resolve(r.userId).catch(() => null);
+        if (user && store.data.reminders.includes(r)) sent = await user.send(text).then(() => true, () => false);
+      }
+      if (sent) remove(r.id);
+      else if (store.data.reminders.includes(r)) {
+        r.retryAt = Date.now() + 60e3;
+        store.save();
+        schedule(r);
+      }
+    } finally {
+      delivering.delete(r.id);
+    }
   }
 
   function schedule(r) {
+    const due = r.retryAt ?? r.at;
     clearTimeout(timers.get(r.id));
-    const delay = Math.min(Math.max(r.at - Date.now(), 0), 2 ** 31 - 1); // re-check long ones in chunks
+    const delay = Math.min(Math.max(due - Date.now(), 0), 2 ** 31 - 1); // re-check long ones in chunks
     const t = setTimeout(() => {
-      if (Date.now() < r.at) return schedule(r);
+      if (Date.now() < due) return schedule(r);
       deliver(r).catch((e) => console.warn(`[remind] ${e.message}`));
     }, delay);
     t.unref?.();

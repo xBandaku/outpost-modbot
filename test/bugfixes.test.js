@@ -235,3 +235,87 @@ test('bug: stats counted in the last minute were lost on shutdown; now flushed b
   const saved = JSON.parse(readFileSync(join(dataDir, 'stats.json'), 'utf8'));
   assert.equal(Object.values(saved.days).reduce((n, d) => n + (d.automod ?? 0), 0), 3);
 });
+
+test('cancelling a repeating announcement during delivery stops future sends', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const guild = mkGuild('A', [{ id: '111111' }]);
+  let sends = 0;
+  let finish;
+  const client = mkClient([guild], { channels: { send: () => {
+    sends++;
+    return new Promise((resolve) => { finish = resolve; });
+  } } });
+  const ctx = createContext({ client, config: baseConfig(), dataDir: tmp() });
+  setupSchedule(ctx);
+  const message = { content: '!schedule every 10m <#111111> hello', author: { id: 'u' }, reply: reply([]) };
+  await ctx.commands.get('schedule').run({ guild, message, args: message.content.split(' ').slice(1) });
+  t.mock.timers.tick(600000);
+  assert.equal(sends, 1);
+  await ctx.commands.get('unschedule').run({ guild, message, args: ['1'] });
+  finish();
+  await new Promise((resolve) => setImmediate(resolve));
+  t.mock.timers.tick(600000);
+  assert.equal(sends, 1);
+});
+
+async function startTimedGiveaway() {
+  const w = giveawayWorld([{ id: 'winner' }]);
+  const message = { channelId: 'c1', guildId: 'A', author: { id: 'host' }, id: 'cmd', delete: async () => {}, reply: async () => {} };
+  await w.ctx.commands.get('giveaway').run({ message, args: ['1h', '1', 'Key'] });
+  const end = () => w.ctx.commands.get('gend').run({ message, guild: w.g, args: ['m1'] });
+  const announcements = () => w.client.sent.filter(({ p }) => typeof p === 'string' && p.includes('Congratulations'));
+  return { ...w, end, announcements };
+}
+
+test('failed manual giveaway closure preserves automatic expiration', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const w = await startTimedGiveaway();
+  const fetch = w.client.channels.fetchMessage;
+  w.client.channels.fetchMessage = async () => { throw new Error('temporarily unavailable'); };
+  await assert.rejects(w.end(), /temporarily unavailable/);
+  w.client.channels.fetchMessage = fetch;
+  t.mock.timers.tick(3600000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(w.announcements().length, 1);
+});
+
+test('simultaneous giveaway closures fetch and announce only once', async () => {
+  const w = await startTimedGiveaway();
+  const fetch = w.client.channels.fetchMessage;
+  let draws = 0;
+  w.client.channels.fetchMessage = (...args) => { draws++; return fetch(...args); };
+  await Promise.all([w.end(), w.end()]);
+  assert.equal(draws, 1);
+  assert.equal(w.announcements().length, 1);
+});
+
+test('giveaway announcement retry keeps the original draw', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const w = await startTimedGiveaway();
+  const msg = await w.client.channels.fetchMessage();
+  let reads = 0;
+  msg.fetchReactionUsersPage = async () => ({ users: [{ id: ++reads === 1 ? 'original' : 'late' }], hasMore: false });
+  const send = w.client.channels.send;
+  w.client.channels.send = async () => { throw new Error('unavailable'); };
+  t.mock.timers.tick(3600000);
+  await new Promise((resolve) => setImmediate(resolve));
+  w.client.channels.send = send;
+  t.mock.timers.tick(60000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(reads, 1);
+  assert.equal(w.announcements().length, 1);
+  assert.match(w.announcements()[0].p, /<@original>/);
+  const [saved] = JSON.parse(readFileSync(join(w.dataDir, 'giveaways.json'))).giveaways;
+  assert.deepEqual(saved.winnerIds, ['original']);
+  assert.equal(saved.pendingAnnouncement, undefined);
+});
+
+test('exhausted reroll preserves the winner and tells the moderator', async () => {
+  const w = await startTimedGiveaway();
+  await w.end();
+  const out = [];
+  await w.ctx.commands.get('greroll').run({ guild: w.g, args: ['m1'], message: { reply: reply(out) } });
+  assert.match(out[0], /no eligible replacement/i);
+  assert.deepEqual(JSON.parse(readFileSync(join(w.dataDir, 'giveaways.json'))).giveaways[0].winnerIds, ['winner']);
+  assert.equal(w.client.sent.length, 2);
+});

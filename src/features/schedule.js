@@ -36,6 +36,7 @@ export function setupSchedule(ctx) {
     if (Date.now() < item.nextAt) return arm(item); // long waits are split into chunks
     // A failed post (deleted channel, lost permission) must not stop the schedule: log it and carry on.
     await client.channels.send(item.channelId, item.text).catch((e) => console.warn(`[schedule] #${item.id} couldn't post: ${e.message}`));
+    if (!store.data.items.includes(item)) return; // cancelled during the send
     if (item.repeat) {
       // Skip any runs missed while the bot was off instead of posting them all at once.
       while (item.nextAt <= Date.now()) item.nextAt += item.ms;
@@ -87,6 +88,7 @@ export function setupSchedule(ctx) {
       store.data.items = store.data.items.filter((i) => i.id !== id);
       store.save();
       clearTimeout(timers.get(id));
+      timers.delete(id);
       await message.reply(`🗑️ Cancelled scheduled announcement **#${id}**.`);
     },
   });

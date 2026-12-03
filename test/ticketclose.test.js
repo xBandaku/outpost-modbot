@@ -96,3 +96,13 @@ test('staff panel: 📜 saves a transcript, 🔓 reopens, ⛔ closes for good', 
   assert.deepEqual(w.store().threads, {}, 'forgotten');
   assert.equal(w.sent.filter((s) => s.p?.files?.length).length, transcriptsBefore + 1, '⛔ saves a transcript when none was saved since reopening');
 });
+
+test('a failed staff panel leaves the ticket open and accessible', async () => {
+  const w = world();
+  await openTicket(w);
+  w.ctx.client.channels.send = async () => { throw new Error('panel unavailable'); };
+  await w.react('🔒', MEMBER, 'intro', 't1');
+  assert.ok(w.store().threads[`ticket:${MEMBER}`]);
+  assert.ok(!w.log.includes(`remove ${MEMBER}`));
+  assert.ok(!w.dms.some((text) => text.includes('was closed')));
+});

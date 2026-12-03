@@ -103,7 +103,7 @@ export function activityCard(entry, description, guild, flags) {
   const { category } = description;
   if (!['invites', 'channels', 'members', 'moderation'].includes(category)) return null;
 
-  const changes = entry.changes ?? [];
+  let changes = entry.changes ?? [];
   const read = (key) => change(entry, key)?.newValue ?? change(entry, key)?.oldValue;
   const channelId = auditChannelId(entry) ?? (category === 'channels' && !OVERWRITE_ACTIONS.has(actionType) ? targetId : null);
   const rows = [];
@@ -143,6 +143,18 @@ export function activityCard(entry, description, guild, flags) {
   } else {
     add('User', targetId ? `<@${targetId}>` : null);
     if (actionType === 25) {
+      const snapshot = change(entry, 'roles');
+      changes = changes.filter(({ key }) => key !== 'roles');
+      if (Array.isArray(snapshot?.oldValue) && Array.isArray(snapshot?.newValue)) {
+        const ids = (roles) => new Set(roles.map((role) => role?.id ?? role).filter((id) => typeof id === 'string'));
+        const before = ids(snapshot.oldValue);
+        const after = ids(snapshot.newValue);
+        for (const [key, from, to] of [['$add', before, after], ['$remove', after, before]]) {
+          const roles = [...to].filter((id) => !from.has(id)).map((id) => ({ id }));
+          if (roles.length && !changes.some((item) => item.key === key)) changes.push({ key, newValue: roles });
+        }
+        if (!changes.length && !entry.reason) return { skip: true };
+      }
       const added = changes.some(({ key }) => key === '$add');
       const removed = changes.some(({ key }) => key === '$remove');
       title = added && !removed ? 'User roles added' : removed && !added ? 'User roles removed' : 'User roles updated';

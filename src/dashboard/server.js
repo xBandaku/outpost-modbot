@@ -621,11 +621,11 @@ ${rowsFor(guild, ['logignore'], session.csrf, `/g/${guild.id}/settings?back=logs
       const setting = url.searchParams.get('setting')?.trim() ?? '';
       const actor = url.searchParams.get('actor')?.trim() ?? '';
       const since = url.searchParams.get('since') ?? '';
-      const list = (ctx.settingsAudit?.list(guild.id, 200) ?? []).filter((entry) =>
+      const list = ctx.settingsAudit?.list(guild.id, 200, (entry) =>
         (!query || [entry.setting, settingLabel(entry.setting), actorName(entry.by), entry.by, entry.source].some((value) => String(value ?? '').toLowerCase().includes(query.toLowerCase())))
         && [entry.setting, settingLabel(entry.setting)].some((value) => value.toLowerCase().includes(setting.toLowerCase()))
         && (!actor || [actorName(entry.by), entry.by].some((value) => String(value).toLowerCase().includes(actor.toLowerCase())))
-        && (!since || entry.at.slice(0, 10) >= since));
+        && (!since || entry.at.slice(0, 10) >= since)) ?? [];
       const groups = new Map();
       for (const [index, entry] of list.entries()) {
         const key = entry.batchId ? `batch:${entry.batchId}` : `entry:${index}`;

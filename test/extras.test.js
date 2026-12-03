@@ -104,3 +104,20 @@ test('temprole: gives the role, refuses roles above the bot, takes it back on ti
   await restarted.run('temproles', []);
   assert.match(restarted.replies.at(-1), /No temporary roles/);
 });
+
+test('temporary role removal retries a transient failure', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const w = world();
+  setupTempRoles(w.ctx);
+  await w.run('temprole', ['<@11111>', 'Event', 'Winner', '2h']);
+  const member = await w.ctx.client.guilds.get(G).members.resolve('11111');
+  const remove = member.roles.remove;
+  member.roles.remove = async () => { throw new Error('service unavailable'); };
+  await w.run('temprole', ['remove', '<@11111>', 'Event', 'Winner']);
+  assert.match(w.replies.at(-1), /pending/i);
+  assert.ok(w.memberRoles.has('r-low'));
+  member.roles.remove = remove;
+  t.mock.timers.tick(30000);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.ok(!w.memberRoles.has('r-low'));
+});

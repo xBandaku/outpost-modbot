@@ -50,7 +50,7 @@ function world() {
   setupPolls(ctx);
   const replies = [];
   const run = (name, args) => ctx.commands.get(name).run({ guild, args, moderator: { user: { username: 'Mod' } }, message: { id: 'cmd', channelId: 'hangout', reply: async (t) => replies.push(t), delete: async () => {} } });
-  return { run, sent, removed, edited, replies, react: handlers.get('messageReactionAdd') };
+  return { msg, run, sent, removed, edited, replies, react: handlers.get('messageReactionAdd') };
 }
 
 test('!poll posts in #polls with a role ping, and !endpoll counts votes without bots', async () => {
@@ -76,4 +76,24 @@ test('single choice: a new vote removes the same person\'s other votes', async (
   w.removed.length = 0;
   await w.react({ emoji: { name: '🍕' }, userId: 'u1', messageId: 'poll1', channelId: 'pollsCh' });
   assert.deepEqual(w.removed, [['🍕', 'u1']], 'stray emoji removed');
+});
+
+test('a failed vote lookup leaves the poll open for a complete recount', async () => {
+  const w = world();
+  await w.run('poll', ['Best?', '|', 'Chips', '|', 'Cookies']);
+  const fetch = w.msg.fetchReactionUsersPage;
+  w.msg.fetchReactionUsersPage = async () => { throw new Error('vote lookup failed'); };
+  await assert.rejects(w.run('endpoll', []), /vote lookup failed/);
+  assert.equal(w.edited.length, 0);
+  w.msg.fetchReactionUsersPage = fetch;
+  await w.run('endpoll', []);
+  assert.match(w.replies.at(-1), /3 vote/);
+});
+
+test('overlapping poll closures publish one result and announcement', async () => {
+  const w = world();
+  await w.run('poll', ['Q?']);
+  await Promise.all([w.run('endpoll', []), w.run('endpoll', [])]);
+  assert.equal(w.edited.length, 1);
+  assert.equal(w.sent.filter(({ p }) => typeof p === 'string' && p.includes('has ended')).length, 1);
 });

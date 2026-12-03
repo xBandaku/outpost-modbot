@@ -180,3 +180,29 @@ test('Steam presets and !rss steam add patch-note feeds; !rss list links to the 
   assert.match(await run(['list']), /#1\*\* Palworld \(Steam news\) → <#333> · \[last post\]\(https:\/\/outpost\.unknowngamer\.dev\/channels\/g1\/333\/msg1\)/);
   assert.equal(ctx.rss.historySince('g1', 0).length, 3);
 });
+
+test('an empty polling round does not block feeds added later', async (t) => {
+  const srv = await feedServer();
+  t.after(() => srv.close());
+  const w = world();
+  assert.equal(await w.ctx.rss.pollAll(), 0);
+  await w.run(['add', srv.url, '<#111>']);
+  srv.state.items.push({ id: 2, title: 'Next update' });
+  assert.equal(await w.ctx.rss.pollAll(), 1);
+  assert.equal(w.sent.at(-1).body.embeds[0].toJSON().title, 'Next update');
+});
+
+test('failed RSS delivery survives restart and an item leaving the feed', async (t) => {
+  const srv = await feedServer();
+  t.after(() => srv.close());
+  const w = world();
+  await w.run(['add', srv.url, '<#111>']);
+  srv.state.items.push({ id: 2, title: 'Undelivered' });
+  w.ctx.client.channels.send = async () => { throw new Error('unavailable'); };
+  assert.equal(await w.ctx.rss.pollAll(), 0);
+  srv.state.items.pop();
+  const restarted = world(w.dataDir);
+  assert.equal(await restarted.ctx.rss.pollAll(), 1);
+  assert.equal(restarted.sent[0].body.embeds[0].toJSON().title, 'Undelivered');
+  assert.equal(await restarted.ctx.rss.pollAll(), 0);
+});

@@ -389,8 +389,6 @@ export function setupSupport(ctx) {
     }
 
     const byMember = closer.id === entry.userId;
-    await thread?.members?.remove?.(entry.userId).catch((err) => console.warn(`[tickets] couldn't remove ${entry.userId} from ${threadId}: ${err.message}`));
-    await user?.send(`✅ Your **${entry.category ?? 'support'}** ticket in **${guild.name}** was closed${byMember ? '' : ` by staff (${reason})`}. React on the ticket panel any time to open a new one.`).catch(() => {});
     const panel = await client.channels.send(threadId, { embeds: [ctx.card({
       kind: 'update', title: '🔒 Ticket closed',
       summary: `Closed by <@${closer.id}>${byMember ? ' (the member)' : ''}. <@${entry.userId}> has been removed from this thread.`,
@@ -404,11 +402,20 @@ export function setupSupport(ctx) {
       ],
       footer: `User ID ${entry.userId}`,
     })] });
+    try {
+      await thread.members.remove(entry.userId);
+    } catch (err) {
+      if (!ctx.isGone(err)) {
+        await panel?.delete?.().catch(() => {});
+        throw err;
+      }
+    }
     for (const e of Object.values(PANEL)) await panel?.react?.(e).catch(() => {});
     // Free the member's ticket slot: keep this one under its own key while staff decide.
     delete open.data.threads[entryKey];
     open.data.threads[`closed:${threadId}`] = { ...entry, closed: { byId: closer.id, reason, at: Date.now() }, panelId: panel?.id ?? null };
     open.save();
+    await user?.send(`✅ Your **${entry.category ?? 'support'}** ticket in **${guild.name}** was closed${byMember ? '' : ` by staff (${reason})`}. React on the ticket panel any time to open a new one.`).catch(() => {});
     await ctx.log(guild, ticketLog(guild, entry), ctx.card({
       kind: 'update', title: '🔒 Ticket closed (waiting for staff)', author: closer.user,
       summary: `<@${closer.id}> closed the ticket with <@${entry.userId}>. Staff can save a transcript, reopen it, or close it for good in <#${threadId}>.`,

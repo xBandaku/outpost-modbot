@@ -576,6 +576,9 @@ test('editing settings: CSRF + origin checks, values validated, audit log record
   const history = await w.req('/g/100/audit');
   assert.equal((history.text.match(/<thead>/g) ?? []).length, 1);
   assert.match(history.text, /Moderation log channel[\s\S]*Automod/);
+  for (let i = 0; i < 200; i++) w.ctx.settingsAudit.store.data.entries.push({ ...audit[0], setting: 'prefix' });
+  const older = await w.req('/g/100/audit?setting=modlog');
+  assert.match(older.text, /Moderation log channel<\/td>/);
   const stores = await w.req('/g/100/freegames/stores', { method: 'POST', form: [['csrf', csrf], ['store', 'steam'], ['store', 'gog'], ['store', 'other'], ['store', 'toString'], ['store', 'evil']] });
   assert.equal(stores.status, 303);
   assert.deepEqual(w.ctx.settings.for('100').freeGames.stores, ['steam', 'gog', 'other']);

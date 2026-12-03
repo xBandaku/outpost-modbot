@@ -602,7 +602,7 @@ export function setupModeration(ctx) {
 
   async function runAutomod(message, guild, author, { edited = false } = {}) {
     if (!config.automod.enabled || ctx.isExempt(author)) return false;
-    if (ctx.inChannelList(guild.channels.get(message.channelId) ?? { id: message.channelId }, config.automod.ignoreChannels)) return false;
+    if (ctx.inChannelList(guild.channels.get(message.channelId) ?? { id: message.channelId }, config.automod.ignoreChannels, guild)) return false;
     // Edits skip the spam counter: editing isn't sending a new message.
     const tracker = trackerFor(guild.id);
     const scanner = config.automod.linkScan?.enabled === false ? null : linkScanner; // per server
@@ -646,7 +646,7 @@ export function setupModeration(ctx) {
 
   async function aiReview(message, guild, author) {
     if (!shouldCheck(message.content, config.ai.minLength)) return;
-    if (ctx.inChannelList(guild.channels.get(message.channelId) ?? { id: message.channelId }, config.automod.ignoreChannels)) return;
+    if (ctx.inChannelList(guild.channels.get(message.channelId) ?? { id: message.channelId }, config.automod.ignoreChannels, guild)) return;
     const verdict = await ai.check(message.content);
     if (!verdict?.flagged || !meetsSeverity(verdict.severity, config.ai.reportMinSeverity)) return;
     ctx.stat?.('aiFlag');

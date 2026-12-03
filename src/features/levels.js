@@ -37,7 +37,7 @@ export function setupLevels(ctx) {
     if (!config.leveling?.enabled) return; // this server turned leveling off ("!set leveling off")
     try {
       const guild = message.guild ?? (await message.resolveGuild());
-      if (ctx.inChannelList(guild.channels.get(message.channelId) ?? { id: message.channelId }, config.leveling.ignoreChannels)) return;
+      if (ctx.inChannelList(guild.channels.get(message.channelId) ?? { id: message.channelId }, config.leveling.ignoreChannels, guild)) return;
       const member = message.member ?? (await guild.members.resolve(message.author.id));
       const muted = ctx.findRole(guild, config.roles.muted);
       if (muted && member.roles.has(muted.id)) return;

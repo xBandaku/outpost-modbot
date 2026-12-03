@@ -76,16 +76,20 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
 
   async function updatePanel(guild, force = false) {
     const entry = g(guild.id);
-    if (!entry.panel) return false;
+    const panel = entry.panel;
+    if (!panel) return false;
     const card = statusCard(guild.name, entry.servers, results);
     const json = JSON.stringify({ ...card.toJSON(), timestamp: null });
     if (!force && lastCard[guild.id] === json) return false; // nothing changed: no API call
     try {
       await client.rest.patch(`/channels/${entry.panel.channelId}/messages/${entry.panel.messageId}`, { body: { embeds: [card.toJSON()] } });
-      lastCard[guild.id] = json;
+      if (entry.panel === panel) lastCard[guild.id] = json;
       return true;
     } catch (err) {
-      if (err?.statusCode === 404 || /unknown message/i.test(err?.message ?? '')) { entry.panel = null; store.save(); }
+      if (entry.panel === panel && (err?.statusCode === 404 || /unknown message/i.test(err?.message ?? ''))) {
+        entry.panel = null;
+        store.save();
+      }
       console.warn(`[status] panel update in ${guild.name}: ${err.message}`);
       return false;
     }
@@ -94,13 +98,11 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
   let running = null;
   function tick() {
     running ??= (async () => {
-      try {
-        for (const guild of ctx.guildList()) {
-          if (!g(guild.id).servers.length && !g(guild.id).panel) continue;
-          await ctx.withGuild(guild, () => checkGuild(guild));
-        }
-      } finally { running = null; }
-    })();
+      for (const guild of ctx.guildList()) {
+        if (!g(guild.id).servers.length && !g(guild.id).panel) continue;
+        await ctx.withGuild(guild, () => checkGuild(guild));
+      }
+    })().finally(() => { running = null; });
     return running;
   }
 
@@ -141,14 +143,36 @@ export function setupServerStatus(ctx, { query = queryServer, resolve = (h) => l
     return s;
   }
 
+  const postings = new Map();
   async function postPanel(guild, channel) {
+    const previous = postings.get(guild.id) ?? Promise.resolve();
+    const pending = previous.catch(() => {}).then(() => publishPanel(guild, channel));
+    postings.set(guild.id, pending);
+    try { return await pending; }
+    finally { if (postings.get(guild.id) === pending) postings.delete(guild.id); }
+  }
+
+  async function publishPanel(guild, channel) {
     const entry = g(guild.id);
     await checkGuild(guild).catch(() => {});
     const card = statusCard(guild.name, entry.servers, results);
+    const previous = entry.panel;
+    if (previous?.channelId === channel.id) {
+      if (await updatePanel(guild, true)) return previous;
+      if (entry.panel) throw new Error('Could not refresh the existing status panel.');
+    }
     const sent = await client.channels.send(channel.id, { embeds: [card] });
     entry.panel = { channelId: channel.id, messageId: sent.id };
     lastCard[guild.id] = JSON.stringify({ ...card.toJSON(), timestamp: null });
     store.save();
+    if (previous && previous.channelId !== channel.id) {
+      try { await client.rest.delete(`/channels/${previous.channelId}/messages/${previous.messageId}`); }
+      catch (err) {
+        if (err?.statusCode !== 404 && !/unknown message/i.test(err?.message ?? '')) {
+          throw new Error(`New panel posted. Could not remove old message ${previous.messageId} in <#${previous.channelId}>.`, { cause: err });
+        }
+      }
+    }
     return entry.panel;
   }
 

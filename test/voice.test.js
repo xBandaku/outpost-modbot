@@ -86,3 +86,15 @@ test('after a restart: an empty room is deleted; a room Outpost says is occupied
   assert.equal(await b.ctx.cleanupRooms(), 1);
   assert.ok(!first.channels.has(room.id), 'empty room deleted');
 });
+
+test('a failed room deletion can be retried after restart', async () => {
+  const w = world();
+  const room = await w.ctx.onVoice({ guild_id: G, user_id: 'u1', channel_id: 'hub' });
+  const remove = room.delete;
+  room.delete = async () => { throw new Error('service unavailable'); };
+  await w.ctx.onVoice({ guild_id: G, user_id: 'u1', channel_id: null });
+  room.delete = remove;
+  const restarted = world({ dataDir: w.dataDir, channels: w.channels });
+  assert.equal(await restarted.ctx.cleanupRooms(), 1);
+  assert.ok(!w.channels.has(room.id));
+});

@@ -27,7 +27,7 @@ export function setupLogging(ctx) {
       ...(config.logging?.ignoreChannels ?? []), ...Object.values(config.logging?.routes ?? {}),
       config.logging?.channel, config.logging?.messageChannel, config.channels?.modLog, config.channels?.automodLog,
     ];
-    return logChannels.some((ref) => typeof ref === 'string' && ctx.isChannelRef(channel, ref));
+    return logChannels.some((ref) => typeof ref === 'string' && ctx.isChannelRef(channel, ref, guild));
   };
   ctx.logIgnored = ignored;
 
@@ -105,8 +105,9 @@ export function setupLogging(ctx) {
       if (!d) return;
       const guild = client.guilds.get(entry.guildId);
       if (!guild) return;
-      const actor = await ctx.resolveUser(guild, d.actorId);
       const compact = activityCard(entry, d, guild, PermissionFlags);
+      if (compact?.skip) return;
+      const actor = await ctx.resolveUser(guild, d.actorId);
       let card;
       if (compact) {
         const target = ['members', 'moderation'].includes(d.category) ? await ctx.resolveUser(guild, d.targetId) : null;

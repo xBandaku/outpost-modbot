@@ -67,6 +67,21 @@ function world({ trusted = [] } = {}) {
   return { ctx, calls, run, guild, setOnline: (v) => { online = v; } };
 }
 
+test('overlapping reposts reuse the panel and moving removes its previous message', async () => {
+  const { ctx, calls, guild } = world();
+  const deleted = [];
+  ctx.client.rest.delete = async (path) => deleted.push(path);
+  const post = (id) => ctx.serverStatus.postPanel(guild, { id });
+  await Promise.all([post('old'), post('old')]);
+  assert.equal(calls.filter(([op]) => op === 'send').length, 1);
+  await post('new');
+  assert.deepEqual(deleted, ['/channels/old/messages/panel1']);
+  assert.equal(ctx.serverStatus.panelOf(guild.id).channelId, 'new');
+  ctx.client.channels.send = async () => { throw new Error('send failed'); };
+  await assert.rejects(post('other'), /send failed/);
+  assert.equal(ctx.serverStatus.panelOf(guild.id).channelId, 'new');
+});
+
 test('!status add/panel: the panel is edited in place, and only when something changed', async () => {
   const w = world();
   assert.match(await w.run(['add', 'ARK', 'PvE', 'a2s', 'ark.example:27015']), /Added \*\*ARK PvE\*\* \(#1, a2s ark\.example:27015\): 🟢 online, 5 players/);
@@ -93,4 +108,16 @@ test('trusted servers may use private addresses; card without servers explains h
   assert.match(await w.run(['add', 'Pals', 'palworld', '10.0.0.2']), /#1, palworld 10\.0\.0\.2:8212/);
   const e = statusCard('X', [], {}).toJSON();
   assert.match(e.description, /No servers yet/);
+});
+
+test('monitoring starts after an empty polling cycle', async () => {
+  const w = world();
+  await w.ctx.serverStatus.tick();
+  await w.run(['add', 'ARK', 'a2s', 'ark.example:27015']);
+  await w.run(['panel']);
+  w.calls.length = 0;
+  w.setOnline(false);
+  await w.ctx.serverStatus.tick();
+  const patch = w.calls.find(([op]) => op === 'patch');
+  assert.match(patch[2].embeds[0].fields[0].value, /Offline/);
 });

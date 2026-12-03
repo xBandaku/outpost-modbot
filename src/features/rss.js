@@ -110,7 +110,11 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
     };
     store.data.feeds[id] = feed;
     const latest = parsed.items[0];
-    if (latest) await post(feed, [latest]).catch(() => {});
+    if (latest) {
+      feed.pending = [latest];
+      store.save();
+      await deliverPending(feed);
+    }
     store.save();
     return { feed, latest };
   }
@@ -129,7 +133,25 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
     if (!polling.has(feed.id)) polling.set(feed.id, pollNow(feed).finally(() => polling.delete(feed.id)));
     return polling.get(feed.id);
   }
+  async function deliverPending(feed) {
+    let posted = 0;
+    while (feed.pending.length) {
+      try {
+        await post(feed, [feed.pending[0]]);
+      } catch (err) {
+        feed.lastError = `can't post in the channel: ${err.message}`;
+        store.save();
+        break;
+      }
+      feed.pending.shift();
+      feed.lastError = null;
+      posted++;
+      store.save();
+    }
+    return posted;
+  }
   async function pollNow(feed) {
+    if (feed.pending?.length) return deliverPending(feed);
     let res;
     try {
       res = await get(feed.url, feed);
@@ -152,34 +174,27 @@ export function setupRss(ctx, { fetchFn, check } = {}) {
     const seen = new Set(feed.seen ?? []);
     const fresh = parsed.items.filter((i) => !seen.has(i.id)).reverse(); // oldest first
     const toPost = fresh.slice(-Math.max(1, opts.maxPostsPerPoll)); // a big backlog: only the newest few
-    let posted = 0;
-    try {
-      for (const item of toPost) { await post(feed, [item]); posted++; seen.add(item.id); }
-    } catch (err) {
-      feed.lastError = `can't post in the channel: ${err.message}`;
-    }
-    for (const item of fresh) if (!toPost.includes(item)) seen.add(item.id); // skipped part of a backlog
+    feed.pending = toPost;
+    for (const item of fresh) seen.add(item.id);
     // Keep every ID that is still in the feed (newest first), then older ones up to the cap. Trimming the
     // front instead would forget items still listed in a big feed, and they'd be posted again.
     const current = parsed.items.map((i) => i.id).filter((id) => seen.has(id));
     feed.seen = [...new Set([...current, ...seen])].slice(0, Math.max(SEEN_CAP, current.length));
     store.save();
-    return posted;
+    return deliverPending(feed);
   }
 
   let running = null;
   function pollAll() {
     running ??= (async () => {
-      try {
-        let total = 0;
-        for (const feed of Object.values(store.data.feeds)) {
-          const guild = client.guilds.get?.(feed.guildId);
-          if (!guild) continue; // bot left that server; keep the feed in case it comes back
-          total += await ctx.withGuild(guild, () => (opts.enabled ? poll(feed) : 0));
-        }
-        return total;
-      } finally { running = null; }
-    })();
+      let total = 0;
+      for (const feed of Object.values(store.data.feeds)) {
+        const guild = client.guilds.get?.(feed.guildId);
+        if (!guild) continue; // bot left that server; keep the feed in case it comes back
+        total += await ctx.withGuild(guild, () => (opts.enabled ? poll(feed) : 0));
+      }
+      return total;
+    })().finally(() => { running = null; });
     return running;
   }
 

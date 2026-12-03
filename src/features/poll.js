@@ -34,7 +34,7 @@ export function setupPolls(ctx) {
       const voters = new Set();
       let after;
       do {
-        const page = await msg.fetchReactionUsersPage(o.emoji, { limit: 100, after }).catch(() => ({ users: [] }));
+        const page = await msg.fetchReactionUsersPage(o.emoji, { limit: 100, after });
         for (const u of page.users ?? []) if (!u.bot) voters.add(u.id);
         after = page.hasMore ? page.nextAfter : null;
       } while (after);
@@ -43,21 +43,31 @@ export function setupPolls(ctx) {
     return counts;
   }
 
-  async function endPoll(messageId) {
+  const closing = new Map();
+  function endPoll(messageId) {
+    if (!closing.has(messageId)) {
+      const pending = finishPoll(messageId).finally(() => closing.delete(messageId));
+      closing.set(messageId, pending);
+    }
+    return closing.get(messageId);
+  }
+
+  async function finishPoll(messageId) {
     const p = store.data.polls[messageId];
     if (!p || p.ended) return null;
-    clearTimeout(timers.get(messageId));
     // Only a deleted message ends it silently; a passing API error throws before it is marked ended, and the timer retries.
     const msg = await client.channels.fetchMessage(p.channelId, messageId).catch((err) => {
       if (ctx.isGone(err)) return null;
       throw err;
     });
+    const results = msg ? formatResults(p.options, await countVotes(msg, p)) : null;
+    if (msg) await msg.edit({ embeds: [pollCard(p, { ended: true, results })] });
+    clearTimeout(timers.get(messageId));
+    timers.delete(messageId);
     p.ended = true;
     p.endedAt = Date.now();
     store.save();
     if (!msg) return null;
-    const results = formatResults(p.options, await countVotes(msg, p));
-    await msg.edit({ embeds: [pollCard(p, { ended: true, results })] }).catch(() => {});
     await client.channels.send(p.channelId, `📊 The poll **${p.question}** has ended: ${ctx.jumpLink(p.guildId, p.channelId, messageId)}`).catch(() => {});
     return results;
   }

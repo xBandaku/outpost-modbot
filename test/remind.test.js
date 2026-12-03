@@ -74,3 +74,24 @@ test('!reminders and !unremind only touch your own; bad input and limits are ref
 test('reminder text can never mass-ping', () => {
   assert.equal(defuse('hey @everyone and @here <@&123>'), 'hey @​everyone and @​here @role');
 });
+
+test('failed channel and DM delivery survive restart and retry once', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  const w = world({ channelGone: true });
+  await w.run('remind', ['1m', 'review']);
+  w.ctx.client.users.resolve = async () => ({ send: async () => { throw new Error('unavailable'); } });
+  t.mock.timers.tick(60000);
+  await new Promise((resolve) => setImmediate(resolve));
+  const restarted = world({ dataDir: w.dataDir });
+  assert.equal(restarted.ctx.reminders.store.data.reminders.length, 1);
+  // Cancel the first instance's timers to model a stopped process.
+  t.mock.timers.reset();
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: restarted.ctx.reminders.store.data.reminders[0].retryAt - 60000 });
+  restarted.ready();
+  t.mock.timers.tick(59999);
+  assert.equal(restarted.sent.length, 0);
+  t.mock.timers.tick(1);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(restarted.sent.length, 1);
+  assert.equal(restarted.ctx.reminders.store.data.reminders.length, 0);
+});

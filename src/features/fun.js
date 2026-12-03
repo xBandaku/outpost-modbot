@@ -128,8 +128,29 @@ export function setupFun(ctx) {
     return ctx.embed(ended ? 'info' : 'fun', `${GIFT} ${g.prize}`, []).setDescription(`${lines.join('\n')}\nHosted by <@${g.hostId}>`);
   }
 
-  async function finish(g, { reroll = false } = {}) {
-    clearTimeout(timers.get(g.messageId));
+  const finishing = new Map();
+  function finish(g, options) {
+    if (!finishing.has(g.messageId)) {
+      const pending = draw(g, options).catch((err) => {
+        if (g.pendingAnnouncement || (!g.ended && Date.now() >= g.endAt)) {
+          schedule(g, 60e3);
+        }
+        throw err;
+      }).finally(() => {
+        finishing.delete(g.messageId);
+        if (g.ended && !g.pendingAnnouncement) {
+          clearTimeout(timers.get(g.messageId));
+          timers.delete(g.messageId);
+        }
+      });
+      finishing.set(g.messageId, pending);
+    }
+    return finishing.get(g.messageId);
+  }
+
+  async function draw(g, { reroll = false } = {}) {
+    if (g.pendingAnnouncement) return announce(g);
+    if (g.ended && !reroll) return;
     // Only a deleted message ends it with no result; a passing API error throws, and the timer retries.
     const msg = await client.channels.fetchMessage(g.channelId, g.messageId).catch((err) => {
       if (ctx.isGone(err)) return null;
@@ -149,32 +170,33 @@ export function setupFun(ctx) {
     } while (after);
     // A reroll picks someone new: everyone who already won this giveaway is left out.
     const already = new Set(reroll ? [...(g.pastWinnerIds ?? []), ...(g.winnerIds ?? [])] : []);
-    if (reroll) g.pastWinnerIds = [...already];
     const winners = pickWinners(users.filter((u) => !already.has(u.id)), g.winnerCount);
-    giveaways.markEnded(g.messageId, winners.map((u) => u.id));
-    await msg.edit({ embeds: [giveawayEmbed(g, { ended: true, winners })] }).catch(() => {});
+    if (reroll && !winners.length) return [];
+    if (reroll) g.pastWinnerIds = [...already];
     const text = winners.length
       ? `${GIFT} ${reroll ? 'New winner' : 'Congratulations'} ${winners.map((u) => `<@${u.id}>`).join(', ')}! You won **${g.prize}**!`
       : `${GIFT} Nobody entered the **${g.prize}** giveaway.`;
-    await client.channels.send(g.channelId, text);
+    g.pendingAnnouncement = text;
+    giveaways.markEnded(g.messageId, winners.map((u) => u.id));
+    await msg.edit({ embeds: [giveawayEmbed(g, { ended: true, winners })] }).catch(() => {});
+    await announce(g);
     return winners;
+  }
+
+  async function announce(g) {
+    await client.channels.send(g.channelId, g.pendingAnnouncement);
+    delete g.pendingAnnouncement;
+    giveaways.file.save();
   }
 
   /** The giveaway, if it belongs to this server (older ones are matched by channel). */
   const here = (g, guild) => (g && (g.guildId ? g.guildId === guild.id : !!guild.channels.get(g.channelId)) ? g : null);
 
-  function schedule(g) {
-    const delay = Math.min(Math.max(g.endAt - Date.now(), 0), 2 ** 31 - 1);
+  function schedule(g, delay = Math.min(Math.max(g.endAt - Date.now(), 0), 2 ** 31 - 1)) {
+    clearTimeout(timers.get(g.messageId));
     timers.set(g.messageId, setTimeout(() => {
-      // setTimeout caps at ~24.8 days, so long giveaways re-check until they're actually due.
-      if (Date.now() < g.endAt) return schedule(g);
-      const attempt = () => finish(g).catch((e) => {
-        console.warn(`[giveaway] ${e.message} (trying again in a minute)`);
-        const t = setTimeout(attempt, 60e3);
-        t.unref?.();
-        timers.set(g.messageId, t);
-      });
-      attempt();
+      if (!g.ended && Date.now() < g.endAt) return schedule(g);
+      finish(g).catch((err) => console.warn(`[giveaway] ${err.message}`));
     }, delay));
     timers.get(g.messageId).unref?.();
   }
@@ -213,9 +235,14 @@ export function setupFun(ctx) {
     run: async ({ message, guild, args }) => {
       const g = here(giveaways.get(args[0]), guild);
       if (!g || !g.ended) return message.reply('No ended giveaway with that message ID.');
-      await finish(g, { reroll: true });
+      if (g.pendingAnnouncement) return message.reply('The previous result is still being announced. Try again shortly.');
+      const winners = await finish(g, { reroll: true });
+      if (winners?.length === 0) await message.reply('There are no eligible replacement winners.');
     },
   });
 
-  client.on(Events.Ready, () => giveaways.running().forEach(schedule));
+  client.on(Events.Ready, () => giveaways.file.data.giveaways.forEach((g) => {
+    if (g.pendingAnnouncement) schedule(g, 0);
+    else if (!g.ended) schedule(g);
+  }));
 }
