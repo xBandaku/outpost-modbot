@@ -4,6 +4,7 @@ import { mkdtempSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { Events } from '@fluxerjs/core';
 import { createContext } from '../src/context.js';
 import { Settings } from '../src/settings.js';
 import { setupChannelCheck, scanChannelSettings } from '../src/features/channelcheck.js';
@@ -81,6 +82,35 @@ test('!honeypot test reports the trap channel and action without posting or dele
   assert.match(w.replies.at(-1), /<#10001>/);
   assert.match(w.replies.at(-1), /\*\*kicked\*\*/);
   assert.equal(w.sent.length, 0, 'no warning posted');
+});
+
+test('honeypot only acts in the resolved channel and keeps working after an ID-based rename', async () => {
+  const w = world([
+    { id: '10002', name: '🍯-honeypot', type: 0 },
+    { id: '10001', name: 'honeypot', type: 0 },
+  ], { honeypot: { enabled: true, channel: 'honeypot', action: 'kick' } });
+  const handlers = new Map();
+  w.ctx.client.on = (event, handler) => handlers.set(event, handler);
+  w.ctx.isExempt = () => false;
+  w.ctx.log = async () => {};
+  setupProtection(w.ctx);
+  const deleted = [];
+  const kicked = [];
+  const post = (channelId) => handlers.get(Events.MessageCreate)({
+    ...w.message, id: channelId, channelId, content: 'test', guildId: G, guild: w.guild,
+    delete: async () => deleted.push(channelId),
+    member: { id: 'u', user: w.message.author, kick: async () => kicked.push(channelId) },
+  });
+
+  await post('10002');
+  assert.deepEqual(deleted, []);
+  assert.deepEqual(kicked, []);
+  await post('10001');
+  w.s.set(G, 'honeypot.channel', '10001');
+  w.guild.channels.get('10001').name = 'renamed';
+  await w.ctx.withGuild(w.guild, () => post('10001'));
+  assert.deepEqual(deleted, ['10001', '10001']);
+  assert.deepEqual(kicked, ['10001', '10001']);
 });
 
 // A guard for the next person who adds a channel check: channel settings hold IDs now (older ones names), so
