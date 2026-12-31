@@ -1,5 +1,43 @@
 # Changelog
 
+## 1.4.0 (2026-12-31)
+
+### New features
+- **Suggestions** with voting, **tags** (saved answers) and **temporary roles**.
+- **Custom role menus** and a server-wide **lockdown**.
+- **Log routing:** send each kind of log to its own channel, per server.
+- **Channel settings stored as IDs**, resolved by ID first, so renamed channels keep working.
+- **`!fixchannels`, `!ignored`**, channel health checks and dry runs.
+- **`!whois`** record card, a deploy notice with GitHub status, and a bot log channel.
+- **`!debug`** command.
+- Setup asks how long bot replies should stay (auto-delete picker).
+- Redesigned web dashboard.
+
+### Improvements
+- Failed giveaway, poll, reminder and RSS deliveries are retried.
+- Concurrent feature updates no longer run the same action twice.
+- Richer log cards that explain settings changes and show channels and IDs. Update cards list the commits that changed, and setting-change cards are quieter.
+- Restyled Fluxer message and activity log embeds. The dashboard uses JetBrains Mono throughout.
+- `!help` closes with ❌ and deletes itself when idle.
+- Redesigned README.
+
+### Fixes
+- 18 bugs from a code review across security, moderation and feeds.
+- Dashboard: every Save was blocked as cross-site, and inline styles were blocked by the CSP. Settings, audit and posting flows fixed.
+- `!set` role and channel lists no longer break names that contain spaces.
+- Starboard fixed and respects the per-server off switch. Log channels never log themselves.
+- Modmail always answers.
+- Channel names never resolve to voice channels or categories. Pretty channel names match in `findChannel` and welcome templates.
+- Name-only channel comparisons missed by the ID change are fixed.
+- Honeypot messages are matched by channel ID.
+- Empty voice rooms survived restarts, and commands in #counting were deleted.
+- Quieter counting.
+
+### Repository
+- Personal names and paths removed from the repo.
+- Free Games tests stabilized and CI actions updated.
+- AGENTS.md rewritten around wiring and per-server config (#1).
+
 ## 1.3.0 (2026-12-01)
 
 ### Members

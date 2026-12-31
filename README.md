@@ -5,7 +5,7 @@
 **Moderation, community and server tools for [Outpost](https://outpost.unknowngamer.dev) (a Fluxer fork).**
 
 [![check](https://github.com/xBandaku/outpost-modbot/actions/workflows/check.yml/badge.svg)](https://github.com/xBandaku/outpost-modbot/actions/workflows/check.yml)
-[![version](https://img.shields.io/badge/version-1.3.0-5865f2)](CHANGELOG.md)
+[![version](https://img.shields.io/badge/version-1.4.0-5865f2)](CHANGELOG.md)
 [![node](https://img.shields.io/badge/node-%E2%89%A522-339933?logo=node.js&logoColor=white)](https://nodejs.org)
 [![tests](https://img.shields.io/badge/tests-280%20passing-57f287)](#development)
 
